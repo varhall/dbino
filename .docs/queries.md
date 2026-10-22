@@ -1,159 +1,201 @@
 # Queries
 
-[comment]: <> generate navigation links from <a> elements and headings like navigation above
-
-- [Basic selections](#basic-selections)
+- [Collections](#collections)
+  - [Query methods](#query-methods)
+  - [Fetching results](#fetching-results)
+  - [Collection helpers](#collection-helpers)
+  - [Converting to arrays](#converting-to-arrays)
 - [Repositories](#repositories)
-  - [Custom repository methods](#custom-repository-methods)
-  - [Custom query where scopes](#custom-query-where-scopes)
-  - [Conditional where scopes](#conditional-where-scopes)
+  - [Custom repository](#custom-repository)
+  - [Custom query methods](#custom-query-methods)
+  - [Conditional calls](#conditional-calls)
 
+## Collections
 
-<a name="basic-selections"></a>
-## Basic selections
+`Model::all()`, `Model::where()` and relations return a `Varhall\Dbino\Collections\Collection`. It wraps a Nette `Selection`: you build the query with the usual Nette methods and the SQL runs only when you read the data. Rows are returned as model instances instead of `ActiveRow`.
 
-Dbino uses special Collections based on `\Varhall\Utilino\ICollection` interfaces which extends `\Nette\Datatabase\Selection`. This means that all the query functions and techniques from `\Nette\Database\Selection` can be used when building your queries.
+```php
+$authors = Author::all()
+    ->where('name', 'John')
+    ->where('age > ?', 30)
+    ->order('age DESC')
+    ->limit(10);
 
-Imagine our test class `Author`
+foreach ($authors as $author) {
+    echo $author->name;     // $author is an Author
+}
+```
 
-    <?php
+[Scopes](models.md#scopes) of the model are already applied to every collection.
 
-    namespace App\Models;
+### Query methods
 
-    use Varhall\Dbino\Model;
+All query methods of [Nette Selection](https://doc.nette.org/en/database/explorer) are available and return the same collection, so they can be chained: `where()`, `whereOr()`, `wherePrimary()`, `order()`, `limit()`, `page()`, `select()`, `group()`, `having()`, `alias()`, `joinWhere()`.
 
-    class Author extends Model
-    {
-        protected function table()
-        {
-            return 'authors';
-        }
+A collection can be used as a subquery parameter:
+
+```php
+$johns = Author::where('name', 'John')->select('id');
+$books = Book::where('author_id', $johns);
+```
+
+`getSelection()` returns the underlying Nette `Selection` when you need it directly.
+
+### Fetching results
+
+| Method | Returns |
+|---|---|
+| iterating, `fetchAll()` | models |
+| `fetch()`, `first()` | first model or `null` |
+| `get($id)`, `$collection[$id]` | model by primary key or `null` |
+| `count()` | number of rows; `count('*')` runs a `COUNT` query |
+| `isEmpty()` | `true` if there are no rows |
+| `min($column)`, `max($column)`, `sum($column)` | aggregate value |
+| `fetchField($column)` | single value |
+| `keys()` | primary keys |
+| `fetchPairs($key, $value)`, `values()` | raw Nette rows or values |
+| `fetchAssoc($path)` | nested arrays of raw column values |
+
+> [!NOTE]
+> `fetchPairs()`, `fetchAssoc()` and `values()` return Nette data, not models, so casts, accessors and dynamic properties are not applied. Use `fetchPairs($key, $value)` for scalar values, or build the array from models: `$authors->map(...)`.
+
+`insert()`, `update()` and `delete()` on a collection are Nette mass operations, see [Mass updates](models.md#mass-updates).
+
+### Collection helpers
+
+Collections implement `Varhall\Utilino\Collections\ICollection`. These helpers run the query, then work with the fetched models in PHP:
+
+```php
+$names = Author::where('enabled', true)->map(fn(Author $author) => $author->name);
+
+$hasAdult = Author::all()->any(fn(Author $author) => $author->age >= 18);
+```
+
+| Helper | Description |
+|---|---|
+| `map($fn)`, `filter($fn)`, `filterKeys($keys)` | transform or filter items |
+| `every($fn)`, `any($fn)` | test items |
+| `reduce($fn, $initial)` | fold items into one value |
+| `sort($fn)`, `reverse()` | reorder items |
+| `first($fn)`, `last($fn)` | first or last item, optionally matching `$fn` |
+| `each($fn)` | call `$fn($item, $key, $index)` for every item; return `false` to stop |
+| `merge($items)`, `push($item)`, `prepend($item)`, `pad($size, $value)`, `pop()`, `shift()`, `flatten()` | array-like operations |
+| `pipe($fn)` | pass the collection to `$fn` and return its result |
+
+Helpers that return a collection return an in-memory `ArrayCollection`, so you can't add SQL conditions after them, and they don't change the database. `push()`, `pop()` and similar work on a copy of the fetched data.
+
+Because filtering in PHP loads all rows first, prefer `where()` for large tables.
+
+`chunk()` processes large results in batches of separate queries:
+
+```php
+Author::all()->chunk(500, function(Collection $chunk, int $index) {
+    foreach ($chunk as $author) {
+        // ...
     }
+});
+```
 
-Simple function `all` can be used to retrieve all the items from the database.
+### Converting to arrays
 
-    $authors = Author::all();
+| Method | Returns |
+|---|---|
+| `asArray()` | list of models |
+| `toArray()` | list of arrays, each model converted by its `toArray()` |
+| `toJson()`, `json_encode($collection)` | JSON of `toArray()` |
 
-    foreach (authors as $author) {
-        echo $author->name;
-    }
+See [Serialization](casting.md#serialization) for how models are converted.
 
-Using `\Nette\Database\Selection` methods, our current result can be filtered afterwards.
-
-    $authors = Author::all()
-                ->where('name', 'John')
-                ->where('age > ?', 30)
-                ->order('age DESC')
-                ->limit(10);
-
-For more detailed explanations about querying see [Nette Database Documentation](https://doc.nette.org/en/3.1/database-explorer#toc-selections).
-
-We are very often required to get database items based on some condition. Finding all the items which fit required condition can be simplified to:
-
-    $authors = Author::where('name', 'John');
-
-You can use all the features from ICollection to improve your queries. For example, you can use `map` and `every` methods:
-
-    $predicate = Author::all()
-                ->where('name', 'John')
-                ->map(fn($a) => $a->name)
-                ->every(fn($n) => strlen($n) > 5);
-
-But remember, ICollection methods are programmatic. They are run after the SQL data is fetched. It can result in some performance drawbacks.
-
-<a name="repositories"></a>
 ## Repositories
 
-You've read this millionth times, static is hell, and we partially think so too. Remember, all the static methods on models are fiction. Almost every static model method is relocated to proper `\Varhall\Dbino\Repository` class. Repositories are standard Nette DI services, so they have to be registered in DI Container to be used.
+Every model has a repository, an instance of `Varhall\Dbino\Repository`, which holds the queries for that model. Static calls on the model are forwarded to it, so these two lines are the same:
 
-Model repository can be customized to define you own selection methods. Each model class uses `\Varhall\Dbino\Repository` by default. To specify custom repository simply override `repository` method in model definition.
+```php
+Author::find(1);
+$dbino->repository(Author::class)->find(1);
+```
 
-    <?php
+The base repository provides `all()`, `where()`, `find()`, `findOrFail()`, `findOrDefault()`, `instance()`, `create()`, `columns()` and `withoutScope()`.
 
-    namespace App\Models;
+### Custom repository
 
-    use Varhall\Dbino\Model;
-    use App\Repositories\AuthorRepository;
+Put your own queries into a repository class:
 
-    class Author extends Model
+```php
+namespace App\Repositories;
+
+use Varhall\Dbino\Collections\Collection;
+use Varhall\Dbino\Repository;
+
+class AuthorRepository extends Repository
+{
+    public function findByName(string $name): Collection
     {
-        protected function repository()
-        {
-            return AuthorRepository::class;
-        }
+        return $this->all()->where('name', $name);
+    }
+}
+```
 
-        protected function table()
-        {
-            return 'authors';
-        }
+Tell the model to use it by overriding `repository()`:
+
+```php
+class Author extends Model
+{
+    protected function repository(): string
+    {
+        return AuthorRepository::class;
     }
 
-<a name="custom-repository-methods"></a>
-### Custom repository methods
-
-Custom repository methods can be defined in repository class. For example, we can define `findByName` method in `AuthorRepository` class.
-
-    <?php
-
-    namespace App\Repositories;
-
-    use Varhall\Dbino\Repository;
-    use Varhall\Dbino\Collections\Collection;
-
-    class AuthorRepository extends Repository
+    protected function table()
     {
-        public function findByName(string $name): Collection
-        {
-            return $this->all()->where('name', $name);
-        }
+        return 'authors';
     }
+}
+```
 
-Now we can use our custom method in our code.
+Every public repository method can then be called on the model:
 
-    $authors = Author::findByName('John');
+```php
+$authors = Author::findByName('John');
+```
 
-<a name="custom-query-where-scopes"></a>
-### Custom query where scopes
+Instead of overriding `repository()`, the repository can declare its model using `#[Handle(Author::class)]` and be registered in DI. Then you can also inject it into your services; see [Injecting repositories](dependency-injection.md#injecting-repositories).
 
-You can also define custom query scopes in your model class. For example, we can define `whereAvailable` method in `AuthorRepository` class.
-The scope method must be in the form of `where{ScopeName}`.
+Override `setup()` in the repository to run code once after it is created, for example to register [repository events](events.md#repository-events). If the repository needs other services in its constructor, it must be registered in DI.
 
-    <?php
+### Custom query methods
 
-    namespace App\Repositories;
+A repository method named `where{Name}` becomes a chainable method `{name}()` on the model's collections, including collections returned by [relations](relations.md). It receives the collection as the first argument:
 
-    use Varhall\Dbino\Repository;
-    use Varhall\Dbino\Collections\Collection;
-
-    class AuthorRepository extends Repository
+```php
+class AuthorRepository extends Repository
+{
+    public function whereEnabled(Collection $collection, bool $value = true): Collection
     {
-        public function whereEnabled(Collection $collection, bool $value = true): Collection
-        {
-            return $collection->where('enabled', $value);
-        }
+        return $collection->where('enabled', $value);
     }
+}
+```
 
-Now we can use our custom method in our code.
+Call it without the `where` prefix:
 
-    $authors = Author::all()
-                ->where('name', 'John')
-                ->whereEnabled();
+```php
+$authors = Author::where('name', 'John')->enabled();
+$authors = Author::all()->enabled(false);
+```
 
-<a name="conditional-where-scopes"></a>
-### Conditional where scopes
+> [!WARNING]
+> Call `->enabled()`, not `->whereEnabled()`; the second one would look for `whereWhereEnabled`. A method that is not found anywhere is silently ignored and returns the collection unchanged, so a typo removes the condition without an error. Check the result of new query methods in a test.
 
-For someone, it can be more comfortable to write method chains but dealing with conditional where clauses is not so possible.
-The solution is to use `whereIf` method which accepts boolean as first argument and other arguments are same as in standard `where` function.
-The condition is simply ignored if the first argument is false.
+### Conditional calls
 
-    $isActiveFilterEnabled = true;
-    $authors = Author::all()
-                ->where('name', 'John')
-                ->whereIf($isActiveFilterEnabled, 'enabled', true);
+Appending `If` to any collection method makes it conditional. The first argument is the condition; if it is falsy, the call is skipped, otherwise the method is called with the remaining arguments:
 
-You can use same way to define conditional where with your custom where scopes e.g.
+```php
+$authors = Author::all()
+    ->whereIf($onlyActive, 'enabled', true)
+    ->enabledIf($onlyActive)                  // custom query method
+    ->orderIf($sort !== null, $sort);
+```
 
-    $isActiveFilterEnabled = true;
-    $authors = Author::all()
-                ->where('name', 'John')
-                ->whereEnabledIf($isActiveFilterEnabled);
+This keeps filters from forms in one chain without `if` blocks.

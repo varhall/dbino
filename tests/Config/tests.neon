@@ -10,3 +10,6 @@ extensions:
 	dbino: Varhall\Dbino\DI\DbinoExtension
 
 dbino:
+
+services:
+	- Varhall\Dbino\Tests\Repositories\PostsRepository

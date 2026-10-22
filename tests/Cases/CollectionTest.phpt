@@ -190,6 +190,14 @@ class CollectionTest extends DatabaseTestCase
         Assert::equal($expected, $data);
     }
 
+    public function testFetchAssoc()
+    {
+        $data = $this->collection->where('id', [ 1, 2 ])->fetchAssoc('id');
+
+        Assert::equal([ 1, 2 ], array_keys($data));
+        Assert::equal('PHP Tips & Tricks', $data[1]['title']);
+    }
+
     // ICollection methods
 
     public function testEach()

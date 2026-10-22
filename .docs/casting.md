@@ -1,380 +1,311 @@
-# Mutators & Casting
+# Mutators & casting
 
-- [Introduction](#introduction)
-- [Accessors & Mutators](#accessors-and-mutators)
-  - [Defining An Accessor](#defining-an-accessor)
-  - [Defining A Mutator](#defining-a-mutator)
-- [Attribute Casting](#attribute-casting)
-  - [JSON Casting](#json-casting)
-  - [UUID Casting](#uuid-casting)
-  - [Hash Casting](#hash-casting)
-- [Custom Casts](#custom-casts)
-- [Array / JSON Serialization](#array-json-serialization)
-  - [Hiding Attributes From Array](#hiding-attributes-from-array)
+- [Accessors and mutators](#accessors-and-mutators)
+  - [Defining an accessor](#defining-an-accessor)
+  - [Defining a mutator](#defining-a-mutator)
+- [Attribute casting](#attribute-casting)
+  - [Built-in casts](#built-in-casts)
+  - [JSON casting](#json-casting)
+  - [UUID](#uuid)
+  - [Hash casting](#hash-casting)
+  - [Custom casts](#custom-casts)
+- [Serialization](#serialization)
+  - [Hiding attributes](#hiding-attributes)
 
-<a name="introduction"></a>
-## Introduction
+## Accessors and mutators
 
-Accessors, mutators, and attribute casting allow you to transform Dbino attribute values when you retrieve or set them on model instances. For example, you may want to encrypt a value while it is stored in the database, and then automatically decrypt the attribute when you access it on an Dbino model. Or, you may want to convert a JSON string that is stored in your database to an array when it is accessed via your Dbino model.
+Accessors and mutators transform a single attribute when it is read or assigned. For transformations you want to reuse across models, write a [cast](#attribute-casting) instead.
 
-<a name="accessors-and-mutators"></a>
-## Accessors & Mutators
+### Defining an accessor
 
-<a name="defining-an-accessor"></a>
-### Defining An Accessor
+An accessor is a method `get{Attribute}Attribute($value)` where `{Attribute}` is the attribute name in StudlyCase (`first_name` → `getFirstNameAttribute`). It receives the stored value, after the [default](models.md#default-values) and the cast have been applied, and returns the value you get when reading the attribute:
 
-An accessor transforms an Dbino attribute value when it is accessed. To define an accessor, create a `get{Attribute}Attribute` method on your model where `{Attribute}` is the "studly" cased name of the column you wish to access.
-
-In this example, we'll define an accessor for the `first_name` attribute. The accessor will automatically be called by Dbino when attempting to retrieve the value of the `first_name` attribute:
-
-    <?php
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-
-    class User extends Model
+```php
+class User extends Model
+{
+    public function getNameAttribute($value)
     {
-        /**
-         * Get the user's first name.
-         *
-         * @param  string  $value
-         * @return string
-         */
-        public function getFirstNameAttribute($value)
-        {
-            return ucfirst($value);
-        }
+        return ucfirst($value);
     }
 
-As you can see, the original value of the column is passed to the accessor, allowing you to manipulate and return the value. To access the value of the accessor, you may simply access the `first_name` attribute on a model instance:
-
-    use App\Models\User;
-
-    $user = User::find(1);
-
-    $firstName = $user->first_name;
-
-You are not limited to interacting with a single attribute within your accessor. You may also use accessors to return new, computed values from existing attributes:
-
-    /**
-     * Get the user's full name.
-     *
-     * @return string
-     */
-    public function getFullNameAttribute()
+    protected function table()
     {
-        return "{$this->first_name} {$this->last_name}";
+        return 'users';
     }
+}
 
-> {tip} Another alternative to current `full_name` example could be use of dynamic attributes
+echo User::find(1)->name;     // "Hans" even if stored as "hans"
+```
 
-<a name="defining-a-mutator"></a>
-### Defining A Mutator
+The older form with the raw attribute name, `getFirst_nameAttribute`, is still recognized.
 
-A mutator transforms an Dbino attribute value when it is set. To define a mutator, define a `set{Attribute}Attribute` method on your model where `{Attribute}` is the "studly" cased name of the column you wish to access.
+An accessor can also define a computed attribute that has no column; it then receives `null`:
 
-Let's define a mutator for the `first_name` attribute. This mutator will be automatically called when we attempt to set the value of the `first_name` attribute on the model:
+```php
+public function getFullNameAttribute()
+{
+    return "{$this->first_name} {$this->last_name}";
+}
 
-    <?php
+echo $user->full_name;
+```
 
-    namespace App\Models;
+A [dynamic property](models.md#dynamic-properties) method `full_name()` does the same and is a little more direct.
 
-    use Varhall\Dbino\Model;
+Accessors are not applied by `toArray()`, see [Serialization](#serialization).
 
-    class User extends Model
+### Defining a mutator
+
+A mutator is a method `set{Attribute}Attribute($value)` where `{Attribute}` is the attribute name in StudlyCase (`first_name` → `setFirstNameAttribute`). It is called when the attribute is assigned and must store the value into `$this->attributes` itself:
+
+```php
+class User extends Model
+{
+    public function setFirstNameAttribute($value)
     {
-        /**
-         * Set the user's first name.
-         *
-         * @param  string  $value
-         * @return void
-         */
-        public function setFirstNameAttribute($value)
-        {
-            $this->attributes['first_name'] = strtolower($value);
-        }
+        $this->attributes['first_name'] = strtolower($value);
     }
 
-The mutator will receive the value that is being set on the attribute, allowing you to manipulate the value and set the manipulated value on the Eloquent model's internal `$attributes` property. To use our mutator, we only need to set the `first_name` attribute on an Eloquent model:
-
-    use App\Models\User;
-
-    $user = User::find(1);
-
-    $user->first_name = 'Hans';
-
-In this example, the `setFirstNameAttribute` function will be called with the value `Hans`. The mutator will then apply the `strtolower` function to the name and set its resulting value in the internal `$attributes` array.
-
-<a name="attribute-casting"></a>
-## Attribute Casting
-
-Attribute casting provides functionality similar to accessors and mutators without requiring you to define any additional methods on your model. Instead, your model's `$casts` property provides a convenient method of converting attributes to common data types.
-
-The `$casts` property should be an array where the key is the name of the attribute being cast and the value is the type you wish to cast the column to. The supported cast types are:
-
-- `bool` or `boolean`
-- `int` or `integer`
-- `double`
-- `float` or `number` or `real`
-- `string`
-- `json`
-- `uuid`
-- `hash`
-
-To demonstrate attribute casting, let's cast the `is_admin` attribute, which is stored in our database as an integer (`0` or `1`) to a boolean value:
-
-    <?php
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-
-    class User extends Model
+    protected function table()
     {
-        /**
-         * The attributes that should be cast.
-         *
-         * @var array
-         */
-        protected $casts = [
-            'is_admin' => 'bool',
-        ];
+        return 'users';
     }
+}
 
-After defining the cast, the `is_admin` attribute will always be cast to a boolean when you access it, even if the underlying value is stored in the database as an integer:
+$user->first_name = 'Hans';     // stored as "hans"
+```
 
-    $user = App\Models\User::find(1);
+Assigning `$this->first_name` inside the mutator would call the mutator again; always write to `$this->attributes`. Mutators are also used by `fill()`, `instance()` and `create()`.
 
-    if ($user->is_admin) {
-        //
-    }
+## Attribute casting
 
-<a name="json-casting"></a>
-### JSON Casting
+Casts convert attribute values without extra methods. Declare them in the `$casts` property, keyed by attribute name:
 
-The `json` cast is particularly useful when working with columns that are stored as serialized JSON. For example, if your database has a `JSON` or `TEXT` field type that contains serialized JSON, adding the `json` cast to that attribute will automatically deserialize the attribute to a JSON object when you access it on your Dbino model:
+```php
+class User extends Model
+{
+    protected $casts = [
+        'is_admin' => 'bool',
+        'options'  => 'json',
+    ];
 
-    <?php
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-
-    class User extends Model
+    protected function table()
     {
-        /**
-         * The attributes that should be cast.
-         *
-         * @var array
-         */
-        protected $casts = [
-            'options' => 'json',
-        ];
+        return 'users';
     }
+}
 
-Once the cast is defined, you may access the `options` attribute and it will automatically be deserialized from JSON into a PHP array. When you set the value of the `options` attribute, the given array will automatically be serialized back into JSON for storage:
+if (User::find(1)->is_admin) {     // true / false instead of 1 / 0
+    // ...
+}
+```
 
-    use App\Models\User;
+A cast is applied when an attribute is read (including unsaved values), when the model is converted by `toArray()`, and before the value is written to the database.
 
-    $user = User::find(1);
-    $options = $user->options;
+### Built-in casts
 
-    $options->invoice_name = 'Hans Ulrich';
-    $options->invoice_city = 'Munchen';
+| Cast | Aliases | Reading | Writing |
+|---|---|---|---|
+| `bool` | `boolean` | `boolval()` | unchanged |
+| `int` | `integer` | `intval()` | unchanged |
+| `float` | `real`, `number` | `floatval()` | unchanged |
+| `double` | | `doubleval()` | unchanged |
+| `string` | | `strval()` | unchanged |
+| `json` | | decoded to `JsonObject` | encoded to JSON |
+| `hash` | | unchanged | hashed with `Nette\Security\Passwords` |
+| `uuid` | | unchanged | unchanged, see [UUID](#uuid) |
 
-    $user->options = $options;
-    $user->save();
+> [!WARNING]
+> The scalar casts convert `NULL` as well: a `NULL` column is read as `false`, `0`, `0.0` or `''`. Don't cast nullable columns where `NULL` has its own meaning, or provide a [default value](models.md#default-values).
 
-> TODO: document JSON options
+### JSON casting
 
-<a name="uuid-casting"></a>
-## UUID
+The `json` cast decodes a JSON column into a `Varhall\Utilino\Utils\JsonObject`, which supports property and array access, `count()`, `toArray()` and `toJson()`:
 
-The `uuid` cast will automatically generate a UUID when the model is created and store it in the database. To use the 
-`uuid` cast, you should use `Uuid` trait and define a `uuid` column on your table:
+```php
+$options = $user->options;
 
-    <?php
+echo $options->theme;
+echo $options['theme'];
+```
 
-    namespace App\Models;
+Every read returns a new object, so assign it back after changing it:
 
-    use Varhall\Dbino\Model;
-    use Varhall\Dbino\Traits\Uuid;
+```php
+$options = $user->options;
+$options->invoice_name = 'Hans Ulrich';
 
-    class User extends Model
+$user->options = $options;
+$user->save();
+```
+
+You can also assign a plain array. If the model has a [default value](models.md#default-values) for the attribute, the default array is merged with the stored one, so missing keys get their defaults:
+
+```php
+protected function defaults()
+{
+    return [
+        'options' => [ 'theme' => 'light', 'lang' => 'en' ],
+    ];
+}
+```
+
+Options are appended after a colon, separated by commas:
+
+```php
+protected $casts = [
+    'options'  => 'json:nullable',
+    'settings' => 'json:nullable,primitive',
+];
+```
+
+| Option | Effect |
+|---|---|
+| `nullable` | `NULL` is read as `null` instead of an empty object. `null` and `''` are written as `NULL` instead of `[]`. |
+| `primitive` | JSON that doesn't decode to an object or array (`5`, `"text"`, `true`) is returned as is, and an invalid JSON string is returned unchanged. Without it such values are wrapped into an object and invalid JSON throws `Nette\Utils\JsonException`. |
+
+> [!WARNING]
+> Don't `foreach` over a `JsonObject` with string keys; the loop never ends. Iterate over `toArray()` instead. Lists with numeric keys iterate fine.
+
+### UUID
+
+The `uuid` cast doesn't convert values; it marks the columns the `Uuid` trait fills in. When a model is inserted, every `uuid` column that is empty gets a random UUID (version 4, RFC 4122):
+
+```php
+use Varhall\Dbino\Traits\Uuid;
+
+class User extends Model
+{
+    use Uuid;
+
+    protected $casts = [
+        'id' => 'uuid',
+    ];
+
+    protected function table()
     {
-        use Uuid;
-
-        protected $casts = [
-            'id' => 'uuid',
-        ];
+        return 'users';
     }
+}
 
-    $user = User::create([ 'name' => 'Hans', 'surname' => 'Ulrich' ]);
-    $user->id; // eg. 5d4a3b6c-7f8b-4d2e-9a1b-6c7d8e9f0a1b
+$user = User::create([ 'name' => 'Hans' ]);
+echo $user->id;     // e.g. 5d4a3b6c-7f8b-4d2e-9a1b-6c7d8e9f0a1b
+```
 
+Any column can be a UUID column, not only the primary key. A value you assign yourself is kept.
 
-<a name="hash-casting"></a>
-## Hash Casting
+### Hash casting
 
-Hash cast it is a special cast that can be used to hash values. It is useful for example for password hashing. It automatically 
-hashes value to Bcrypt using standard `\Nette\Security\Passwords` when it is set.
+The `hash` cast hashes the value with `Nette\Security\Passwords` when the model is saved. A saved model returns the hash; until it is saved, reading returns the assigned plain value. Verify a password using `Passwords::verify()`:
 
-    <?php
+```php
+protected $casts = [
+    'password' => 'hash',
+];
+```
 
-    namespace App\Models;
+```php
+$user = User::create([ 'name' => 'Hans', 'password' => 'secret' ]);
 
-    use Varhall\Dbino\Model;
+$passwords->verify('secret', $user->password);     // true
+```
 
-    class User extends Model
+A value that is already a password hash is stored unchanged, so copying a user, for example with [`duplicate()`](models.md#duplicating-models), keeps the password working instead of hashing the hash. `null` is stored as `NULL`. Add the column to [hidden attributes](#hiding-attributes) so the hash doesn't end up in API responses.
+
+### Custom casts
+
+A custom cast extends `Varhall\Dbino\Casts\AttributeCast` and overrides `get()`, `set()` or both. `get()` converts the stored value when reading; `$args['defaults']` contains the attribute's default value. `set()` converts the value before it is written to the database.
+
+```php
+namespace App\Casts;
+
+use Varhall\Dbino\Casts\AttributeCast;
+use Varhall\Dbino\Model;
+
+class MoneyCast extends AttributeCast
+{
+    public function __construct(
+        private string $currency = 'CZK',
+    ) {}
+
+    public function get(Model $model, $property, $value, $args)
     {
-        protected $casts = [
-            'password' => 'hash',
-        ];
+        return $value === null ? null : new Money((int) $value, $this->currency);
     }
 
-    $user = User::create([ 'name' => 'Hans', 'surname' => 'Ulrich', 'password' => 'secret' ]);
-
-<a name="custom-casts"></a>
-## Custom Casts
-
-Dbino has a variety of built-in, helpful cast types; however, you may occasionally need to define your own cast types. You may accomplish this by defining a class that extends the `AttributeCast`.
-
-Inherited classes can override `get` and `set` method. The `get` method is responsible for transforming a raw value from the database into a cast value, while the `set` method should transform a cast value into a raw value that can be stored in the database. As an example, we will re-implement the built-in `json` cast type as a custom cast type:
-
-    <?php
-
-    namespace App\Casts;
-
-    use Varhall\Dbino\Casts\AttributeCast;
-
-    class Json extends AttributeCast
+    public function set(Model $model, $property, $value)
     {
-        public function get(Model $model, $property, $value)
-        {
-            return json_decode($value, true);
-        }
-
-        public function set(Model $model, $property, $value)
-        {
-            return json_encode($value);
-        }
+        return $value instanceof Money ? $value->cents : $value;
     }
+}
+```
 
-Once you have defined a custom cast type, you may attach it to a model attribute using its class name:
+Use it by class name:
 
-    <?php
+```php
+protected $casts = [
+    'price' => MoneyCast::class,
+];
+```
 
-    namespace App\Models;
+Casts are created by the DI container, so constructor dependencies are autowired (the built-in `HashCast` gets `Passwords` this way). Cast arguments after a colon, or as an array, are passed to the constructor:
 
-    use App\Casts\JsonCast;
-    use Varhall\Dbino\Model;
+```php
+protected $casts = [
+    'price'    => MoneyCast::class . ':EUR',
+    'settings' => [ 'json', 'nullable', 'primitive' ],
+];
+```
 
-    class User extends Model
-    {
-        protected $casts = [
-            'options' => JsonCast::class,
-        ];
-    }
+To configure a cast in code, pass an instance to `addCast()` in `setup()`:
 
-Some casts can be shortened using table and code below:
+```php
+protected function setup()
+{
+    $this->addCast('price', new MoneyCast('EUR'));
+}
+```
 
-| Cast      | Class               |
-| ----------|---------------------|
-| bool      | BooleanCast::class  |
-| boolean   | BooleanCast::class  |
-| int       | IntegerCast::class  |
-| integer   | IntegerCast::class  |
-| double    | DoubleCast::class   |
-| float     | FloatCast::class    |
-| real      | FloatCast::class    |
-| number    | FloatCast::class    |
-| string    | StringCast::class   |
-| json      | JsonCast::class     |
-| hash      | HashCast::class     |
+## Serialization
 
-    <?php
+`toArray()` returns all attributes, the database values merged with unsaved ones:
 
-    namespace App\Models;
+```php
+$array = $user->toArray();
+$json  = $user->toJson();
+```
 
-    use App\Casts\JsonCast;
-    use Varhall\Dbino\Model;
+Each value is read with its [default](models.md#default-values) and [cast](#attribute-casting). Values implementing `Varhall\Utilino\ISerializable` (such as `JsonObject`) are converted by their `toArray()`, and `DateTime` values are formatted using `serializationDateFormat()`, ISO 8601 (`'c'`) by default. `DateTimeImmutable` values are left as objects.
 
-    class User extends Model
-    {
-        protected $casts = [
-            'options' => 'json',
-        ];
-    }
+```php
+protected function serializationDateFormat()
+{
+    return 'Y-m-d H:i:s';
+}
+```
 
-`AttributeCast` also can some arguments. These can be passed using ":" and separated by ",". Or another option is to define them in array. All these arguments are passed as constructor arguments to `AttributeCast` class
+Accessors and dynamic properties are not included. Add them by overriding `toArray()`:
 
-    <?php
+```php
+public function toArray(): array
+{
+    return array_merge(parent::toArray(), [
+        'full_name' => $this->full_name,
+    ]);
+}
+```
 
-    namespace App\Models;
+Collections convert each model the same way, see [Converting to arrays](queries.md#converting-to-arrays).
 
-    use App\Casts\JsonCast;
-    use Varhall\Dbino\Model;
+### Hiding attributes
 
-    class User extends Model
-    {
-        protected $casts = [
-            'options' => 'json:nullable,primitive',
-            'info'    => [ 'json', 'nullabel', 'primitive' ]
-        ];
-    }
+Attributes returned by `hiddenAttributes()` are left out of `toArray()` and `toJson()`:
 
-<a name="array-json-serialization"></a>
-### Array / JSON Serialization
-
-When an Dbino model is converted to an array or JSON using the `toArray` and `toJson` methods, your custom cast value objects will typically be serialized as well as long as they implement the `Varhall\Utilino\ISerialiable`.
-
-    <?php
-
-    namespace App\Models;
-
-    use App\Casts\Json;
-    use Varhall\Dbino\Model;
-
-    class User extends Model
-    {
-        public function full_name()
-        {
-            return "{$this->name} {$this->surname}";
-        }
-
-        public function toArray()
-        {
-            return array_merge(parent::toArray(), [
-                'full_name' => $this->full_name
-            ]);
-        }
-    }
-
-Collections are converted recursively using `toArray` method. In case you want to convert only collection to primitive array and not the nested object `asArray` method can be used.
-
-    use App\Models\User;
-
-    $users = User::all();
-    $array = $users->asArray();
-
-<a name="hiding-attributes-from-array"></a>
-## Hiding Attributes From Array
-
-Sometimes you may wish to limit the attributes, such as passwords, that are included in your model's array or JSON representation. To do so, define a `hiddenAttributes` method to your model. In attributes that are listed in the `hiddenAttributes` array result will not be included in the serialized representation of your model:
-
-    <?php
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-
-    class User extends Model
-    {
-        protected function hiddenAttributes()
-        {
-            return [
-                'password'
-            ];
-        }
-    }
+```php
+protected function hiddenAttributes()
+{
+    return [
+        'password',
+    ];
+}
+```

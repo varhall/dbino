@@ -11,11 +11,11 @@ trait Uuid
     protected function initializeUuid(): void
     {
         $this->on('creating', function(InsertArgs $args) {
-            $this->fillColumns($args->instance);
+            $this->fillUuidColumns($args->instance);
         });
     }
 
-    private function fillColumns(Model $model): void
+    private function fillUuidColumns(Model $model): void
     {
         foreach ($this->uuidColumns() as $column) {
             if (empty($model->$column)) {
@@ -33,11 +33,10 @@ trait Uuid
 
     private function guid(): string
     {
-        if (function_exists('com_create_guid') === true) {
-            return strtolower(trim(com_create_guid(), '{}'));
-        }
+        $bytes = random_bytes(16);
+        $bytes[6] = chr(ord($bytes[6]) & 0x0f | 0x40);
+        $bytes[8] = chr(ord($bytes[8]) & 0x3f | 0x80);
 
-        $guid = sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x', mt_rand(0, 65535), mt_rand(0, 65535), mt_rand(0, 65535), mt_rand(16384, 20479), mt_rand(32768, 49151), mt_rand(0, 65535), mt_rand(0, 65535), mt_rand(0, 65535));
-        return strtolower($guid);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
     }
 }

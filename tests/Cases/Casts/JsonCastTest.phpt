@@ -116,6 +116,30 @@ class JsonCastTest extends ContainerTestCase
         Assert::null($result);
     }
 
+    public function testSetNullableEmptyArray()
+    {
+        $cast = new JsonCast(JsonCast::NULLABLE);
+
+        $result = $cast->set(\Mockery::mock(Model::class), null, []);
+        Assert::equal(Json::encode([]), $result);
+    }
+
+    public function testSetNullableFalsyPrimitive()
+    {
+        $cast = new JsonCast(JsonCast::NULLABLE, JsonCast::PRIMITIVE);
+
+        Assert::equal(Json::encode(0), $cast->set(\Mockery::mock(Model::class), null, 0));
+        Assert::equal(Json::encode(false), $cast->set(\Mockery::mock(Model::class), null, false));
+    }
+
+    public function testSetNullableEmptyString()
+    {
+        $cast = new JsonCast(JsonCast::NULLABLE);
+
+        $result = $cast->set(\Mockery::mock(Model::class), null, '');
+        Assert::null($result);
+    }
+
     public function testSetPrimitiveValue()
     {
         $cast = new JsonCast(JsonCast::PRIMITIVE);

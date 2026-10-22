@@ -52,6 +52,10 @@ class JsonCast extends AttributeCast
 
     public function set(Model $model, $property, $value)
     {
-        return $value || !$this->nullable ? Json::encode($value ?? []) : null;
+        if ($this->nullable && ($value === null || $value === '')) {
+            return null;
+        }
+
+        return Json::encode($value ?? []);
     }
 }

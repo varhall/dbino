@@ -1,79 +1,86 @@
 # Dbino
 
-Dbino is Nette Database extension acting as an object-relational mapper (ORM) that makes it enjoyable to interact with your database. When using Dbino, each database table has a corresponding "Model" that is used to interact with that table. In addition to retrieving records from the database table, Dbino models allow you to insert, update, and delete records from the table as well.
+Dbino is an Active Record layer for [Nette Database](https://doc.nette.org/en/database). Each database table has a corresponding *model* class used to query the table and to insert, update and delete its records. On top of Nette Database Explorer it adds attribute casting, events, scopes, relations and reusable behaviours such as timestamps or soft deletes.
 
-> {tip} Before getting started, be sure to have working Nette project and properly configured a database connection in your application's `config/local.neon` configuration file. For more information on configuring your database, check out [the database documentation](https://doc.nette.org/en/3.1/database).
+## Installation
+
+```bash
+composer require varhall/dbino
+```
+
+Requires PHP 8.1+ and Nette Database 3.2+.
 
 ## Setup
 
-Enable Dbino extension in config.neon file. No special configuration is needed since Dbino extends Nette Database library.
+Configure the database connection as usual in Nette and register the extension:
 
-    database:
-        dsn: 'mysql:host=127.0.0.1;dbname=database'
-        user: 'user'
-        password: 'pass'
+```neon
+database:
+    dsn: 'mysql:host=127.0.0.1;dbname=database'
+    user: 'user'
+    password: 'pass'
 
-    extensions:
-        dbino: Varhall\Dbino\DI\DbinoExtension
+extensions:
+    dbino: Varhall\Dbino\DI\DbinoExtension
+```
 
-## Usage
+No other configuration is needed.
 
-Define database model class first which is ActiveRow extension
+## Quick start
 
-    <?php
+Define a model class. The only required method is `table()`, which returns the name of the table the model maps to:
 
-    namespace App\Models;
+```php
+namespace App\Models;
 
-    use Varhall\Dbino\Model;
+use Varhall\Dbino\Model;
 
-    class Author extends Model
+class Author extends Model
+{
+    protected function table()
     {
-        /**
-         * The table associated with the model.
-         */
-        protected function table()
-        {
-            return 'authors';
-        }
+        return 'authors';
     }
+}
+```
 
-After the model is defined you can make simple database operation based on Active Record pattern. There are some basic operations.
+Columns are read from the database, so you don't declare them. Then you can query and modify records:
 
-    use App\Models\Author;
+```php
+use App\Models\Author;
 
-    // Retrieve a model by its primary key...
-    $author = Author::find(1);
+$author  = Author::find(1);                     // by primary key, null if not found
+$authors = Author::all();                       // all records
+$authors = Author::where('name', 'Hans')        // any Nette Database condition
+                 ->order('surname')
+                 ->limit(10);
 
-    // Retrieve the all models
-    $authors = Author::all();
+$author = Author::create([                      // insert and return the saved model
+    'name'    => 'Hans',
+    'surname' => 'Winkler',
+]);
 
-    // Retrieve the models matching the query constraints...
-    $authors = Author::where('name', 'Hans');
+$author->surname = 'Müller';                    // change and save
+$author->save();
 
-CRUD operations are also very simple.
+$author->delete();
+```
 
-    // Create a new model instance and save it to the database
-    $author = Author::create([
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
+## How it fits together
 
-    // Update the model in the database
-    Author::find(1)->update([
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
+| Class | Role |
+|---|---|
+| `Model` | One table row. Attribute access, saving, relations, events, casts. |
+| `Repository` | Queries for one model: `all()`, `find()`, `create()`, your custom query methods. Static calls such as `Author::find()` are forwarded to it. |
+| `Collection` | Query result. Wraps Nette `Selection`, so all its query methods work, and returns models instead of `ActiveRow`. Lazy, the SQL runs when you read the data. |
+| `Dbino` | DI service that creates repositories and casts. Inject it, or a repository, into your services. |
 
-    // Delete the model from the database
-    Author::find(1)->delete();
+## Topics
 
-# More information
-
-To learn more about Dbino, check out the following topics:
-
-- [Models](models.md) - Defining models and their properties
-- [Relations](relations.md) - Defining relations between models
-- [Queries](queries.md) - Querying models
-- [Casting](casting.md) - Casting model properties
+- [Models](models.md) – defining models, reading and writing attributes, saving, deleting, soft deletes, scopes
+- [Queries](queries.md) – collections, repositories, custom query methods
+- [Relations](relations.md) – one-to-many, one-to-one, many-to-many
+- [Mutators & casting](casting.md) – accessors, mutators, casts, serialization
+- [Events](events.md) – model and repository lifecycle events
+- [Tree nodes](tree-node.md) – nested set trees with the `TreeNode` trait
+- [Dependency injection & testing](dependency-injection.md) – injecting repositories, testing without a database

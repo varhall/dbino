@@ -4,10 +4,35 @@ namespace Tests\Cases\Model;
 
 use Tester\Assert;
 use Tests\Engine\DatabaseTestCase;
+use Varhall\Dbino\Casts\StringCast;
 use Varhall\Dbino\Tests\Models\Author;
 use Varhall\Dbino\Tests\Models\Product;
 
 require_once __DIR__ . '/../../bootstrap.php';
+
+class AccessorAuthor extends Author
+{
+    public function getCreatedAtAttribute($value)
+    {
+        return 'camel accessor';
+    }
+}
+
+class LegacyAccessorAuthor extends Author
+{
+    public function getCreated_atAttribute($value)
+    {
+        return 'legacy accessor';
+    }
+}
+
+class CastAuthor extends Author
+{
+    protected function setup()
+    {
+        $this->addCast('id', new StringCast());
+    }
+}
 
 class AttributesTest extends DatabaseTestCase
 {
@@ -149,6 +174,38 @@ class AttributesTest extends DatabaseTestCase
 
         Assert::true(isset($author['name']));
         Assert::false(isset($author['unknown']));
+    }
+
+    public function testIsset_pendingChanges()
+    {
+        $author = Author::find(1);
+        $author->name = 'Uwe';
+        $author->web = null;
+
+        Assert::true(isset($author->email));
+        Assert::true(isset($author->name));
+        Assert::false(isset($author->web));
+    }
+
+    public function testAccessorMultiWordColumn()
+    {
+        Assert::equal('camel accessor', AccessorAuthor::find(1)->created_at);
+    }
+
+    public function testAccessorLegacyName()
+    {
+        Assert::equal('legacy accessor', LegacyAccessorAuthor::find(1)->created_at);
+    }
+
+    public function testComputedAccessor()
+    {
+        Assert::equal('John Smith', Author::find(1)->full_name);
+        Assert::equal('Uwe Mauer', Author::instance([ 'name' => 'Uwe', 'surname' => 'Mauer' ])->full_name);
+    }
+
+    public function testAddCastInstance()
+    {
+        Assert::same('1', CastAuthor::find(1)->id);
     }
 
     public function testOffsetUnset()

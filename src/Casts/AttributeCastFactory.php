@@ -31,12 +31,16 @@ class AttributeCastFactory
 
     public function create($args): AttributeCast
     {
+        if ($args instanceof AttributeCast) {
+            return $args;
+        }
+
         if (is_string($args)) {
             $args = explode(':', $args);
         }
 
         if (!is_array($args)) {
-            throw new InvalidArgumentException('Cast argument must be string or array');
+            throw new InvalidArgumentException('Cast argument must be string, array or ' . AttributeCast::class);
         }
 
         $class = array_shift($args);

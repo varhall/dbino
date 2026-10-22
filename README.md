@@ -9,44 +9,82 @@
 <p align=center>
   <a href="https://packagist.org/packages/varhall/dbino"><img src="https://badgen.net/packagist/php/varhall/dbino"></a>
   <a href="https://github.com/varhall/dbino"><img src="https://badgen.net/github/license/varhall/dbino"></a>
-  <a href="https://bit.ly/ctteg"><img src="https://badgen.net/badge/support/gitter/cyan"></a>
-  <a href="https://bit.ly/cttfo"><img src="https://badgen.net/badge/support/forum/yellow"></a>
-  <a href="https://contributte.org/partners.html"><img src="https://badgen.net/badge/sponsor/donations/F96854"></a>
 </p>
 
-<!--
-<p align=center>
-Website 🚀 <a href="https://contributte.org">contributte.org</a> | Contact 👨🏻‍💻 <a href="https://f3l1x.io">f3l1x.io</a> | Twitter 🐦 <a href="https://twitter.com/contributte">@contributte</a>
-</p>
--->
+Dbino is an Active Record layer for [Nette Database](https://doc.nette.org/en/database). Every table gets a model class you query and save through, with attribute casting, events, scopes, relations and ready-made behaviours on top of Nette Database Explorer.
 
-## Usage
+```php
+$author = Author::find(1);
+$author->name = 'Johann';
+$author->save();
 
-To install the latest version of `varhall/dbino` use [Composer](https://getcomposer.org).
+$books = $author->books->where('available', true)->order('title');
+```
+
+## Features
+
+- [Models](.docs/models.md): reading and writing attributes, saving, deleting, duplicating, scopes, timestamps, soft deletes
+- [Queries](.docs/queries.md): lazy collections with all Nette `Selection` methods, repositories with custom query methods
+- [Relations](.docs/relations.md): one-to-many, one-to-one, belongs-to and many-to-many with attach / detach / sync
+- [Mutators & casting](.docs/casting.md): accessors, mutators, built-in and custom casts, JSON, UUID, password hashing, serialization
+- [Events](.docs/events.md): model and repository lifecycle events
+- [Tree nodes](.docs/tree-node.md): nested set hierarchies
+- [Dependency injection & testing](.docs/dependency-injection.md): inject repositories into services and test them without a database
+
+## Installation
 
 ```bash
 composer require varhall/dbino
 ```
 
-## Documentation
+Register the extension next to your database configuration:
 
-For details on how to use this package, check out our [documentation](.docs).
+```neon
+extensions:
+    dbino: Varhall\Dbino\DI\DbinoExtension
+```
+
+Then define a model:
+
+```php
+use Varhall\Dbino\Model;
+
+class Author extends Model
+{
+    protected function table()
+    {
+        return 'authors';
+    }
+}
+```
+
+See the [documentation](.docs/README.md) for everything else.
 
 ## Versions
 
-| State       | Version | Branch | Nette | PHP    |
-|-------------|---------|--------|-------|--------|
-| stable      | `^1.0`  | `v1.0` | 3.0+  | `^8.0` |
-| stable      | `^2.0`  | `v2.0` | 3.0+  | `^8.1` |
+| State  | Version | Branch | Nette Database | PHP  |
+|--------|---------|--------|----------------|------|
+| stable | `^1.0`  | `v1.0` | 3.1            | 8.0+ |
+| stable | `^2.0`  | `v2.0` | 3.2+           | 8.1+ |
 
 ## Development
 
-This package is currently maintaining by these authors.
+The tests are written for [Nette Tester](https://tester.nette.org) and run against a real MySQL / MariaDB server. Each test creates and drops its own database, so the configured user needs the rights to do that.
+
+```bash
+composer install
+```
+
+```bash
+DATABASE_DSN='mysql:host=127.0.0.1' DATABASE_USER=root DATABASE_PASSWORD=secret make tests
+```
+
+Run a single file with `make tests FILE=Model/RepositoryTest.phpt`, or generate a coverage report with `make coverage`. CI runs the suite on PHP 8.1–8.5 with MariaDB, see [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
+
+## Maintainers
 
 <a href="https://github.com/varhall">
   <img width="80" height="80" src="https://avatars.githubusercontent.com/u/165651?v=4">
 </a>
 
------
-
-Also thank you for using this package.
+Thank you for using this package.

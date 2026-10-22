@@ -5,7 +5,7 @@ namespace Varhall\Dbino\Traits;
 use Nette\Caching\Cache;
 use Nette\Caching\Storages\MemoryStorage;
 use Varhall\Dbino\Collections\Collection;
-use Varhall\Dbino\Dbino;
+use Varhall\Dbino\DbinoLocator;
 use Varhall\Dbino\Events\InsertArgs;
 use Varhall\Dbino\Scopes\ClosureScope;
 use Varhall\Utilino\Utils\Reflection;
@@ -38,7 +38,7 @@ trait TreeNode
             'select'    => $hasSoftDelete ? "AND t2.{$sdColumn} IS null" : '',
         ];
 
-        return Dbino::instance()->explorer()->query("SELECT t0.id AS id, 
+        return DbinoLocator::get()->explorer()->query("SELECT t0.id AS id, 
                                 (SELECT GROUP_CONCAT(t2.{$column} ORDER BY t2.{$left} SEPARATOR '{$separator}')
                                     FROM {$table} t2 
                                     WHERE t2.{$left} <= t0.{$left} AND t2.{$right} >= t0.{$right} {$softDeletes->select}
@@ -85,7 +85,7 @@ trait TreeNode
 
     public function moveToEnd()
     {
-        $max = static::all()->max($this->treeColumns()->left) ?? 0;
+        $max = $this->maxIndex();
 
         $this->{$this->treeColumns()->left} = $max + 1;
         $this->{$this->treeColumns()->right} = $max + 2;
@@ -137,7 +137,7 @@ trait TreeNode
         if (!static::$cache)
             static::$cache = new Cache(new MemoryStorage());
 
-        $key = 'tree-paths-' . (new \ReflectionClass($this))->getShortName();
+        $key = [ 'tree-paths', static::class, $separator ];
         $result = static::$cache->load($key, function() use ($separator) {
             return static::paths('name', $separator)->fetchPairs('id');
         });
@@ -149,17 +149,15 @@ trait TreeNode
 
     /// PRIVATE & PROTECTED METHODS
 
-    protected function fillColumns()
+    protected function fillTreeColumns(): void
     {
-        $config = static::instance();
+        $left = $this->treeColumns()->left;
+        $right = $this->treeColumns()->right;
 
-        $left = $config->treeColumns()->left;
-        $right = $config->treeColumns()->right;
-
-        if (isset($model->$left) || isset($model->$right))
+        if (isset($this->$left) || isset($this->$right))
             return;
 
-        $max = $this->maxIndex($config);
+        $max = $this->maxIndex();
 
         $this->$left = $max + 1;
         $this->$right = $max + 2;
@@ -183,7 +181,7 @@ trait TreeNode
 
         // creating
         $this->on('creating', function(InsertArgs $args) {
-            $this->fillColumns();
+            $this->fillTreeColumns();
         });
     }
 

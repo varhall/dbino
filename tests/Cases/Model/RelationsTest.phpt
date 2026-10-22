@@ -10,6 +10,14 @@ use Varhall\Dbino\Tests\Models\Tag;
 
 require_once __DIR__ . '/../../bootstrap.php';
 
+class HasOneAuthor extends Author
+{
+    public function first_book()
+    {
+        return $this->hasOne(Book::class, 'author_id');
+    }
+}
+
 class RelationsTest extends DatabaseTestCase
 {
     public function testBelongsTo()
@@ -46,6 +54,25 @@ class RelationsTest extends DatabaseTestCase
         ];
 
         Assert::equal($expected, $books->map(function($item) { return $item->title; })->toArray());
+    }
+
+    public function testHasOne()
+    {
+        Assert::equal('PHP Tips & Tricks', HasOneAuthor::find(1)->first_book->title);
+    }
+
+    public function testHasOneMissing()
+    {
+        Assert::null(HasOneAuthor::withTrashed()->get(4)->first_book);
+    }
+
+    public function testHasManyQueryMethods()
+    {
+        $titles = fn($books) => $books->map(fn($book) => $book->title)->toArray();
+
+        Assert::equal([ 'MySQL Queries' ], $titles(Author::find(1)->books()->available(true)));
+        Assert::equal([ 'PHP Tips & Tricks', 'MySQL Queries' ], $titles(Author::find(1)->books()->availableIf(false, true)));
+        Assert::equal([ 'MySQL Queries' ], $titles(Author::find(1)->books()->whereIf(true, 'price > ?', 60)));
     }
 
     public function testBelongsToMany()

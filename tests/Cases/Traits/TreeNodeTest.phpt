@@ -131,6 +131,21 @@ class TreeNodeTest extends DatabaseTestCase
         Assert::equal('Computers > Drives > SSD', Category::find(5)->path());
     }
 
+    public function testPathSeparator()
+    {
+        Assert::equal('Computers > Drives > SSD', Category::find(5)->path());
+        Assert::equal('Computers / Drives / SSD', Category::find(5)->path(' / '));
+    }
+
+    public function testMoveToEnd()
+    {
+        $category = Category::find(4)->moveToEnd();
+
+        Assert::null($category->parent);
+        Assert::equal(23, $category->lpos);
+        Assert::equal(24, $category->rpos);
+    }
+
     public function testCreate()
     {
         $category = Category::create([ 'name' => 'TV' ]);
@@ -138,6 +153,14 @@ class TreeNodeTest extends DatabaseTestCase
         Assert::null($category->parent);
         Assert::equal(23, $category->lpos);
         Assert::equal(24, $category->rpos);
+    }
+
+    public function testCreateKeepsExplicitPosition()
+    {
+        $category = Category::create([ 'name' => 'TV', 'lpos' => 100, 'rpos' => 101 ]);
+
+        Assert::equal(100, $category->lpos);
+        Assert::equal(101, $category->rpos);
     }
 }
 

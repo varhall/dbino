@@ -26,6 +26,14 @@ class AttributeCastFactoryTest extends ContainerTestCase
         Assert::type(StringCast::class, $factory->create(StringCast::class));
     }
 
+    public function testInstance()
+    {
+        $factory = new AttributeCastFactory($this->getContainer());
+        $cast = new StringCast();
+
+        Assert::same($cast, $factory->create($cast));
+    }
+
     public function testArrayOptions()
     {
         $factory = new AttributeCastFactory($this->getContainer());

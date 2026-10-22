@@ -40,7 +40,9 @@ use Varhall\Utilino\Collections\ICollection;
  */
 class Collection implements ICollection, \Iterator
 {
-    use Events;
+    use Events {
+        Events::on as private onCollection;
+    }
 
     protected Configuration $configuration;
 
@@ -77,7 +79,7 @@ class Collection implements ICollection, \Iterator
                 return $this->createModel($result);
 
             } else if (is_array($result)) {
-                return array_map(fn($row) => $this->createModel($row), $result);
+                return array_map(fn($row) => $row instanceof ActiveRow ? $this->createModel($row) : $row, $result);
             }
 
 
@@ -89,6 +91,17 @@ class Collection implements ICollection, \Iterator
 
 
     /// PUBLIC METHODS
+
+    public function on($event, callable $callback): self
+    {
+        // events such as beforeSync are raised by the many-to-many selection, not by the collection
+        if ($event !== 'call' && $this->table instanceof ManyToManySelection) {
+            $this->table->on($event, $callback);
+            return $this;
+        }
+
+        return $this->onCollection($event, $callback);
+    }
 
     public function getSelection(): Selection
     {

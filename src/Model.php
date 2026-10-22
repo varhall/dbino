@@ -70,11 +70,11 @@ abstract class Model implements ISerializable, \ArrayAccess
 
     public function __isset(string $name): bool
     {
-        if (isset($this->attributes[$name])) {
-            return true;
+        if (array_key_exists($name, $this->attributes)) {
+            return $this->attributes[$name] !== null;
         }
 
-        if (!$this->isSaved()) {
+        if ($this->isNew()) {
             return false;
         }
 
@@ -97,15 +97,30 @@ abstract class Model implements ISerializable, \ArrayAccess
             return $value;
         }
 
-        $value = $this->getAttribute($key);
+        $accessor = null;
 
-        // call mutator getter if exists
-        $mutator = 'get' . ucfirst($key) . 'Attribute';
-        if (method_exists($this, $mutator)) {
-            $value = call_user_func([$this, $mutator], $value);
+        // getFirstNameAttribute, or the legacy getFirst_nameAttribute
+        foreach ([ 'get' . ucfirst($camelKey) . 'Attribute', 'get' . ucfirst($key) . 'Attribute' ] as $method) {
+            if (method_exists($this, $method)) {
+                $accessor = $method;
+                break;
+            }
+        }
+
+        if ($accessor === null) {
+            $value = $this->getAttribute($key);
             return $value;
         }
 
+        try {
+            $attribute = $this->getAttribute($key);
+
+        } catch (\Nette\MemberAccessException $ex) {
+            // computed attribute without a column
+            $attribute = null;
+        }
+
+        $value = call_user_func([$this, $accessor], $attribute);
         return $value;
     }
 
@@ -129,7 +144,11 @@ abstract class Model implements ISerializable, \ArrayAccess
         $repository = static::configuration()->getRepository();
 
         if (!method_exists($repository, $name)) {
-            throw new \Nette\MemberAccessException("Method {$name} not found in class " . get_class($repository));
+            $hint = get_class($repository) === Repository::class
+                ? ' If ' . static::class . ' has a custom repository, register it in DI with #[Handle(' . static::class . '::class)] or return it from ' . static::class . '::repository().'
+                : '';
+
+            throw new \Nette\MemberAccessException("Method {$name} not found in class " . get_class($repository) . '.' . $hint);
         }
 
         return call_user_func_array([ $repository, $name ], $arguments);
@@ -163,7 +182,7 @@ abstract class Model implements ISerializable, \ArrayAccess
     
     public static function configuration(): Configuration
     {
-        return (new static(Dbino::instance()))->getConfiguration();
+        return (new static(DbinoLocator::get()))->getConfiguration();
     }
 
 
@@ -175,7 +194,7 @@ abstract class Model implements ISerializable, \ArrayAccess
 
     protected function repository(): string
     {
-        return Repository::class;
+        return $this->dbino->repositoryClass(static::class) ?? Repository::class;
     }
 
     protected function setup()
@@ -250,9 +269,16 @@ abstract class Model implements ISerializable, \ArrayAccess
 
     public function update(iterable $data): bool
     {
+        if ($this->isNew()) {
+            throw new \Nette\InvalidStateException('Cannot update unsaved model');
+        }
+
         $this->setAttributes($data);
 
-        return $this->updateInstance();
+        $result = $this->updateInstance();
+        $this->attributes = [];
+
+        return $result;
     }
 
     public function delete(): int
@@ -389,13 +415,14 @@ abstract class Model implements ISerializable, \ArrayAccess
 
     protected function hasMany(string $class, ?string $throughColumn = null): ICollection
     {
-        $configuration = $class::configuration();
+        $repository = $this->dbino->repository($class);
+        $configuration = $repository->getConfiguration();
         $related = $this->row->related($configuration->table, $throughColumn);
 
-        return new GroupedCollection($related, $configuration);
+        return $repository->prepareCollection(new GroupedCollection($related, $configuration));
     }
 
-    protected function hasOne(string $class, ?string $throughColumn = null): Model
+    protected function hasOne(string $class, ?string $throughColumn = null): ?Model
     {
         return $this->hasMany($class, $throughColumn)->first();
     }
@@ -426,12 +453,13 @@ abstract class Model implements ISerializable, \ArrayAccess
      */
     protected function belongsToMany(string $class, string $intermediateTable, string $foreignColumn, string $referenceColumn): ICollection
     {
-        $configuration = $class::configuration();
+        $repository = $this->dbino->repository($class);
+        $configuration = $repository->getConfiguration();
 
         $intermediate = $this->row->related($intermediateTable, $foreignColumn);
         $result = new ManyToManySelection($intermediate, $intermediateTable, $configuration->table, $foreignColumn, $referenceColumn, $this->row->getPrimary());
 
-        return new GroupedCollection($result, $configuration);
+        return $repository->prepareCollection(new GroupedCollection($result, $configuration));
     }
 
     protected function addCast(string $field, AttributeCast $cast): void
@@ -441,9 +469,14 @@ abstract class Model implements ISerializable, \ArrayAccess
 
     protected function initializeTraits(): void
     {
-        $class = new \ReflectionClass($this);
+        $traits = [];
 
-        foreach ($class->getTraits() as $trait) {
+        // traits of parent classes too, parents first, each trait once
+        for ($class = new \ReflectionClass($this); $class !== false; $class = $class->getParentClass()) {
+            $traits = $class->getTraits() + $traits;
+        }
+
+        foreach ($traits as $trait) {
             $method = 'initialize' . $trait->getShortName();
 
             if (method_exists($this, $method)) {

@@ -1,675 +1,450 @@
 # Models
 
-- [Model Definition](#model-definition)
-  - [Property accessors](#property-accessors)
+- [Defining models](#defining-models)
+- [Attributes](#attributes)
+  - [Reading and writing](#reading-and-writing)
   - [Dynamic properties](#dynamic-properties)
-  - [Timestamps](#timestamps)
-  - [Default Attribute Values](#default-attribute-values)
-- [Retrieving Models](#retrieving-models)
-  - [Building Queries](#building-queries)
-  - [Collections](#collections)
-  - [Advanced Subqueries](#advanced-subqueries)
-- [Retrieving Single Models / Aggregates](#retrieving-models)
-- [Non-existent Models](#non-existent-models)
-- [Inserting & Updating Models](#inserting-and-updating-models)
-  - [Inserts](#inserts)
-  - [Updates](#updates)
-  - [Mass Updates](#mass-updates)
-  - [Examining Attribute Changes](#examining-attribute-changes)
-- [Deleting Models](#deleting-models)
-- [Duplicating Models](#duplicating-models)
+  - [How a property is resolved](#how-a-property-is-resolved)
+  - [Default values](#default-values)
+- [Timestamps](#timestamps)
+- [Retrieving models](#retrieving-models)
+- [Inserting and updating](#inserting-and-updating)
+  - [Model state](#model-state)
+  - [Mass updates](#mass-updates)
+- [Deleting models](#deleting-models)
+  - [Soft deletes](#soft-deletes)
+- [Duplicating models](#duplicating-models)
 - [Scopes](#scopes)
+  - [Scope trait](#scope-trait)
   - [Custom scopes](#custom-scopes)
-- [Events](#events)
-  - [Model Events](#model-events)
-  - [Repository Events](#repository-events)
-  - [Custom Events](#custom-events)
+  - [Querying without a scope](#querying-without-a-scope)
 
-<a name="model-definition"></a>
-## Model Definition
+## Defining models
 
-Model is a simple class automatically mapped to database table. It's a decorator of `\Nette\Database\Table\ActiveRow`. Let's examine a basic model class:
+A model extends `Varhall\Dbino\Model` and implements `table()`. It wraps a Nette `ActiveRow`; columns are discovered from the database, so you don't declare them.
 
-Each model extends a base class `Model` and defines `table` method which is the class mapped to. Columns and keys are created dynamically from the database. Names are based on column names.
+```php
+namespace App\Models;
 
-    <?php
+use Varhall\Dbino\Model;
 
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-
-    class Author extends Model
+class Author extends Model
+{
+    protected function table()
     {
-        /**
-         * The table associated with the model.
-         */
-        protected function table()
-        {
-            return 'authors';
-        }
+        return 'authors';
     }
+}
+```
 
-<a name="property-accessors"></a>
-### Property accessors
+Everything else is optional. A model is configured by overriding these methods and properties:
 
-Since the columns are generated automatically using the column names, accessor methods can still be used. This allows the model class to be much more type-hinted and flexible. 
+| Member | Purpose | See |
+|---|---|---|
+| `table()` | Table name (required) | |
+| `$casts` | Attribute casts | [Casting](casting.md#attribute-casting) |
+| `defaults()` | Default attribute values | [Default values](#default-values) |
+| `hiddenAttributes()` | Attributes left out of `toArray()` / `toJson()` | [Serialization](casting.md#serialization) |
+| `serializationDateFormat()` | Date format used by `toArray()`, default `'c'` (ISO 8601) | [Serialization](casting.md#serialization) |
+| `repository()` | Custom repository class | [Repositories](queries.md#repositories) |
+| `setup()` | Called for every new instance; register events and scopes here | [Events](events.md), [Scopes](#scopes) |
 
-    <?php
+> [!IMPORTANT]
+> A model instance is created for every row Dbino reads, and also internally whenever the model's configuration is needed. Keep the constructor-like `setup()` cheap and free of side effects.
 
-    namespace App\Models;
+## Attributes
 
-    use Varhall\Dbino\Model;
+### Reading and writing
 
-    class Author extends Model
-    {
-        public function getName()
-        {
-            return $this->name;
-        }
-        
-        public function setName($value)
-        {
-            $this->name = $value;
-        }
+Columns are accessed as properties or using array access:
 
-        protected function table()
-        {
-            return 'authors';
-        }
-    }
+```php
+$author = Author::find(1);
 
-<a name="dynamic-properties"></a>
+echo $author->name;
+echo $author['name'];
+
+$author->name = 'Johann';
+$author['surname'] = 'Steiner';
+
+isset($author->email);     // true if the column exists and is not null
+```
+
+Assigned values are kept in the model until you call `save()`. Reading an attribute returns the assigned value if there is one, otherwise the value loaded from the database.
+
+Reading a column that doesn't exist throws `Nette\MemberAccessException` on a loaded model and returns `null` on a new one, unless the model defines a dynamic property or an accessor for it. `unset($author['name'])` is not supported and throws `Nette\NotSupportedException`.
+
 ### Dynamic properties
 
-Model allows to create some dynamic properties. These properties act as readonly virtual columns. 
-It basically does not matter whether the property is called as method or property. 
+A public method can be read as a property. Use it for computed, read-only values:
 
-    <?php
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-
-    class Author extends Model
+```php
+class Author extends Model
+{
+    public function full_name()
     {
-        public function full_name()
-        {
-            return "{$this->name} {$this->surname}";
-        }
-
-        protected function table()
-        {
-            return 'authors';
-        }
+        return "{$this->name} {$this->surname}";
     }
 
-After that the dynamic property can be used as standard property returning a value from the method.
-
-    <?php
-
-    $fullname = $author->full_name;
-    echo $fullname;   // prints e.g. Martin Hauser 
-
-<a name="timestamps"></a>
-### Timestamps
-
-Dbino can automatically manage created and updated timestamps on model. If `Timestamps` trait is used, columns `created_at` and `updated_at` are expected to exist on corresponding database table.  The values are automatically set when models are created or updated.
-
-    <?php
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-    use Varhall\Dbino\Traits\Timestamps;
-
-    class Author extends Model
+    protected function table()
     {
-        use Timestamps;
-
-        protected function table()
-        {
-            return 'authors';
-        }
+        return 'authors';
     }
+}
 
-If you need to customize the names of the columns used to store the timestamps, you may define method `timestampsColumns` on your model:
+echo $author->full_name;     // same as $author->full_name()
+```
 
-    <?php
+A snake_case property also finds a camelCase method, so `$author->full_name` would call `fullName()` as well. [Relations](relations.md) are dynamic properties too.
 
-    namespace App\Models;
+If you prefer typed getters, write ordinary methods. They are not called automatically when the property is read:
 
-    use Varhall\Dbino\Model;
-    use Varhall\Dbino\Traits\Timestamps;
+```php
+public function getName(): string
+{
+    return $this->name;
+}
+```
 
-    class Author extends Model
+### How a property is resolved
+
+When you read `$model->foo_bar`, Dbino tries in this order:
+
+1. a method named `foo_bar()`,
+2. a method named `fooBar()`,
+3. the attribute value: assigned but unsaved value, otherwise the database value, then the [default](#default-values) when the value is `null`, then the [cast](casting.md#attribute-casting),
+4. if the model defines an [accessor](casting.md#accessors-and-mutators) for the attribute, the value from step 3 is passed through it; an accessor for an attribute without a column receives `null`.
+
+> [!WARNING]
+> Because methods win, a column whose name equals a model method cannot be read as a property. For example a column `path` on a `TreeNode` model, or columns named `update`, `delete` or `is_new` (which resolves to `isNew()`), call the method instead. Read such columns using `toArray()` or rename them.
+
+Writing `$model->foo_bar = $value` calls the mutator `setFooBarAttribute($value)` if it exists, otherwise stores the value. See [Mutators](casting.md#defining-a-mutator).
+
+### Default values
+
+`defaults()` returns values used when an attribute is `null`, both on new instances and on loaded rows with a `NULL` column:
+
+```php
+protected function defaults()
+{
+    return [
+        'enabled' => true,
+        'role'    => 'reader',
+    ];
+}
+```
+
+```php
+Author::instance()->enabled;     // true
+```
+
+Defaults affect only reading, they are not written to the database by themselves. For `json` casts the default array is merged with the stored value, see [JSON casting](casting.md#json-casting).
+
+## Timestamps
+
+The `Timestamps` trait fills `created_at` when a model is inserted and `updated_at` when it is updated. Both columns must exist in the table.
+
+```php
+use Varhall\Dbino\Traits\Timestamps;
+
+class Author extends Model
+{
+    use Timestamps;
+
+    protected function table()
     {
-        use Timestamps;
-
-        protected function timestampsColumns()
-        {
-            return [
-                'created' => 'created_at',
-                'updated' => 'updated_at'
-            ];
-        }
-
-        protected function table()
-        {
-            return 'authors';
-        }
+        return 'authors';
     }
+}
+```
 
+On insert `updated_at` is set to `null`. To use different column names, override `timestampsColumns()`:
 
-<a name="default-attribute-values"></a>
-### Default Attribute Values
+```php
+protected function timestampsColumns()
+{
+    return [
+        'created' => 'created',
+        'updated' => 'modified',
+    ];
+}
+```
 
-By default, a newly instantiated model instance will not contain any attribute values. If you would like to define the default values for some of your model's attributes, you may define a `defaults()` method on your model:
+Timestamps are not updated by [mass updates](#mass-updates).
 
-    <?php
+## Retrieving models
 
-    namespace App\Models;
+```php
+$author  = Author::find(1);                 // Author or null
+$authors = Author::find([ 1, 2, 3 ]);       // Collection
+$author  = Author::findOrFail(1);           // throws Nette\InvalidArgumentException if not found
+$author  = Author::findOrDefault(1, [       // new unsaved Author with this data if not found
+    'name' => 'Hans',
+]);
 
-    use Varhall\Dbino\Model;
+$authors = Author::all();
+$authors = Author::where('enabled', true);
 
-    class Author extends Model
+$author  = Author::where('name', 'Hans')->first();    // first row or null
+$author  = Author::where('name', 'Hans')->fetch();    // same, Nette way
+$author  = Author::all()->get(1);                      // by primary key
+$author  = Author::all()[1];                           // by primary key
+
+$columns = Author::columns();               // [ 'id', 'name', ... ]
+```
+
+`all()` and `where()` return a lazy [Collection](queries.md#collections), so you can keep adding conditions before the query runs. [Scopes](#scopes) are applied to every query.
+
+## Inserting and updating
+
+`instance()` creates a new, unsaved model. `save()` inserts it:
+
+```php
+$author = Author::instance([
+    'name'    => 'Hans',
+    'surname' => 'Winkler',
+]);
+
+$author->email = 'hans@example.com';
+$author->save();
+
+echo $author->id;     // primary key is available after insert
+```
+
+`create()` does both in one call and returns the saved model:
+
+```php
+$author = Author::create([
+    'name'    => 'Hans',
+    'surname' => 'Winkler',
+]);
+```
+
+To update, change attributes on a loaded model and call `save()`. `fill()` sets several attributes at once and returns the model:
+
+```php
+$author = Author::find(1);
+
+$author->fill([
+    'name'    => 'Johann',
+    'surname' => 'Steiner',
+])->save();
+```
+
+Only assigned attributes are sent to the database. `save()` does nothing if no attribute was assigned: a new model without attributes is not inserted, and no [events](events.md) are fired.
+
+`update()` assigns and saves in one step, like `fill()->save()`, and returns whether the row was updated:
+
+```php
+Author::find(1)->update([ 'name' => 'Johann' ]);
+```
+
+Unlike `save()` it only updates: on a new, unsaved model it throws `Nette\InvalidStateException`.
+
+### Model state
+
+| Method | Returns `true` when |
+|---|---|
+| `isNew()` | the model has not been inserted yet |
+| `isSaved()` | the model is loaded from the database **and** has no unsaved changes |
+
+```php
+$author = Author::instance([ 'name' => 'Hans' ]);
+$author->isNew();       // true
+$author->isSaved();     // false
+
+$author->save();
+$author->isNew();       // false
+$author->isSaved();     // true
+
+$author->name = 'Johann';
+$author->isSaved();     // false, unsaved change
+
+$author->save();
+$author->isSaved();     // true
+```
+
+`getPrimary()` returns the primary key value, or `null` for a new model.
+
+### Mass updates
+
+A collection can update all matching rows with one query:
+
+```php
+Author::where('enabled', false)->update([ 'archived' => true ]);
+```
+
+This is a plain Nette Database update. No models are loaded, so events, timestamps, casts and mutators are not applied.
+
+## Deleting models
+
+```php
+Author::find(1)->delete();
+
+Author::where('enabled', false)->delete();     // mass delete, no events
+```
+
+A new, unsaved model cannot be deleted; `delete()` throws an exception.
+
+### Soft deletes
+
+With the `SoftDeletes` trait a deleted record stays in the table and its `deleted_at` column is set to the current time. The table needs a nullable `deleted_at` column.
+
+```php
+use Varhall\Dbino\Traits\SoftDeletes;
+
+class Author extends Model
+{
+    use SoftDeletes;
+
+    protected function table()
     {
-        /**
-         * The model's default values for attributes.
-         *
-         * @var array
-         */
-        protected function defaults()
-        {
-            return [
-                'allowed' => true,
-            ];
-        }
-
-        protected function table()
-        {
-            return 'authors';
-        }
+        return 'authors';
     }
+}
+```
 
+```php
+$author->delete();          // sets deleted_at
+$author->isTrashed();       // true
+$author->restore();         // sets deleted_at back to null
+$author->forceDelete();     // really deletes the row
+```
 
-<a name="retrieving-models"></a>
-## Retrieving Models
+Soft deleted rows are excluded from all queries, including [relations](relations.md) (except `belongsTo`, see there). To include them:
 
-Once you have created a model and its associated database table, you are ready to start retrieving data from your database. You can think of each Model as a powerful query builder allowing you to fluently query the database table associated with the model. The model's `all` method will retrieve all of the records from the model's associated database table:
+```php
+Author::withTrashed();              // all rows
+Author::onlyTrashed();              // only deleted rows
+Author::withTrashed()->get(4)->restore();
+```
 
-    use App\Models\Author;
+`delete()` and `restore()` are implemented as an update, so besides `deleting` / `deleted` and `restoring` / `restored` they fire the update events and refresh `updated_at` when [Timestamps](#timestamps) are used. The `deleting` / `deleted` arguments have `$args->soft` set to `true`, see [Events](events.md).
 
-    foreach (Author::all() as $author) {
-        echo $author->name;
-    }
+To use another column, override `softDeleteColumn()`:
 
-<a name="building-queries"></a>
-#### Building Queries
+```php
+protected function softDeleteColumn(): string
+{
+    return 'removed_at';
+}
+```
 
-The `all` method returns instance of `Collection`. Collection is decorator of Nette `Selection` object, so you can use all of its query methods and much more!
+## Duplicating models
 
-    $authors = Author::where('published', true)
-                   ->where('created_at > ?', new \DateTime('-1 month'))  
-                   ->order('name')
-                   ->limit(10);
+`duplicate()` inserts a copy of a saved model and returns it:
 
-<a name="collections"></a>
-### Collections
+```php
+$copy = $author->duplicate();
 
-As we have seen, Collection methods like `all` and `where` retrieve multiple records from the database. However, these methods don't return a plain PHP array. Instead, an instance of `Varhall\Dbino\Collections\Collection` is returned.
+$copy = $author->duplicate(
+    [ 'name' => 'Johann' ],     // values to override
+    [ 'email' ],                // attributes to leave out
+);
+```
 
-The Dbino `Collection` class wraps Nette base `Nette\Database\Table\Selection` class and implements `Varhall\Utilino\Collections\ICollection`, which provides a variety of helpful methods for interacting with data collections. For example, the `map` method can transform each item of collection to another value:
+The primary key, timestamp columns and the soft delete column are never copied. Unsaved changes of the original are copied as well. Duplicating a new model throws `Nette\InvalidStateException`.
 
-    $authors = Author::where('published', true)->map(function($author) {
-        return $author->name;                    
-    });
-
-
-In addition to the methods provided by Utilino collection interface, the Dbino collection class provides a few extra methods coming from Nette `Selection`.
-
-Since all of Utilino collections implement PHP's iterable interfaces, you may loop over collections as if they were an array:
-
-
-    foreach ($authors as $author) {
-        echo $author->name;
-    }
-
-<a name="advanced-subqueries"></a>
-### Advanced Subqueries
-
-> TODO: Document quering using Nette Selection
-
-<a name="retrieving-single-models"></a>
-## Retrieving Single Models / Aggregates
-
-In addition to retrieving all of the records matching a given query, you may also retrieve single records using the `find`, `first`, or `firstWhere` methods. Instead of returning a collection of models, these methods return a single model instance:
-
-    use App\Models\Author;
-
-    // Retrieve a model by its primary key...
-    $author = Author::find(1);
-
-    // Retrieve the first model matching the query constraints...
-    $author = Author::where('name', 'Hans')->first();
-
-Sometimes you may wish to retrieve the first result of a query. The `get` method will return the first result matching the query.
-
-    $author = Flight::where('enabled', true)->limit(1)->get();
-
-<a name="non-existent-models"></a>
-#### Non-existent Models
-
-Sometimes you may wish to throw an exception if a model is not found. The `findOrFail` method will retrieve the first result of the query; however, if no result is found, an `Nette\InvalidArgumentException` will be thrown:
-
-    $author = Author::findOrFail(1);
-
-In cases where a model is not found it is possible to create a new model with default data. The `findOrDefault` method does not create new record in the database, only creates an unsaved instance.
-
-    $author = Author::findOrDefault(1, [
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
-
-
-<a name="inserting-and-updating-models"></a>
-## Inserting & Updating Models
-
-A fresh unsaved model instance can be simply created using `instance` method.
-
-    $author = Author::instance([
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
-
-<a name="inserts"></a>
-### Inserts
-
-Making database changes is very simple in Dbino. To insert a new record into the database, you should instantiate a new model and set attributes on the model. Then, call the `save` method on the model instance:
-
-    $author = Author::instance([
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
-
-    $author->save();
-
-In this example, model properties are assigned to an empty instance of `App\Models\Author`. When we call the `save` method, a record will be inserted into the database. The model's `created_at` and `updated_at` timestamps will automatically be set when the `save` method is called, so there is no need to set them manually, if model uses `Timestamps` trait.
-
-Alternatively, you may use the `create` method to "save" a new model using a single PHP statement. This is just a shorthand to `instance` and `save` methods. The inserted model instance will be returned to you by the `create` method:
-
-    $author = Author::create([
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
-
-<a name="updates"></a>
-### Updates
-
-The `save` method may also be used to update models that already exist in the database. To update a model, you should retrieve it and set any attributes you wish to update. Then, you should call the model's `save` method. Again, the `updated_at` timestamp will automatically be updated, so there is no need to manually set its value:
-
-    $author = Author::find(1);
-
-    $author->name = 'Johann';
-
-    $author->save();
-
-Multiple properties can be automatically assigned using `fill` method.
-
-    $author = Author::find(1);
-
-    $author->fill([
-        'name'    => 'Johann',
-        'surname' => 'Steiner'
-    ]);
-
-    $author->save();
-
-<a name="mass-updates"></a>
-#### Mass Updates
-
-Updates can also be performed against models that match a given query. In this example, all authors that are `enabled` will be disabled:
-
-    Author::where('enabled', true)->update([ 'enabled' => false ]);
-
-The `update` method expects an array of column and value pairs representing the columns that should be updated. This is one of standard funcionality of Nette Database.
-
-> {note} When issuing a mass update via Dbino, the `saving`, `saved`, `updating`, and `updated` model events will not be fired for the updated models. Also Timestamps will not be updated. This is because the models are never actually retrieved when issuing a mass update.
-
-<a name="examining-attribute-changes"></a>
-#### Examining Attribute Changes
-
-There are `isNew`, `isSaved` provided, to examine the internal state of your model and determine how its attributes have changed from when the model was originally retrieved.
-
-    $author = Author::create([
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
-
-    $author->isNew();     // true
-    $author->isSaved();   // false
-
-    $author->save();
-
-    $author->isNew();     // false
-    $author->isSaved();   // true
-
-    $author->name = 'Johann';
-
-    $author->isNew();     // false
-    $author->isSaved();   // false
-
-    $author->save();
-
-    $author->isNew();     // false
-    $author->isSaved();   // true
-
-> TODO: create isDirty($property) method
-
-> TODO: create reset() to reset all unsaved changes
-
-<a name="deleting-models"></a>
-## Deleting Models
-
-To delete a model, you may call the `delete` method on the model instance:
-
-    $author = Author::find(1);
-
-    $author->delete();
-
-<a name="deleting-models-using-queries"></a>
-#### Deleting Models Using Queries
-
-Of course, you may build an Nette Database query to delete all models matching your query's criteria. In this example, we will delete all flights that are marked as inactive. Like mass updates, mass deletes will not dispatch model events for the models that are deleted:
-
-    $deletedRows = Author::where('enabled', false)->delete();
-
-> {note} When executing a mass delete statement via Nette Database, the `deleting` and `deleted` model events will not be dispatched for the deleted models. This is because the models are never actually retrieved when executing the delete statement.
-
-<a name="soft-deleting"></a>
-### Soft Deleting
-
-In addition to actually removing records from your database, models can use `SoftDeletes` trait. When models are soft deleted, they are not actually removed from your database. Instead, a `deleted_at` attribute is set on the model indicating the date and time at which the model was "deleted".
-
-    <?php
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-    use Varhall\Dbino\Traits\Timestamps;
-    use Varhall\Dbino\Traits\SoftDeletes;
-
-    class Author extends Model
-    {
-        use Timestamps;
-        use SoftDeletes;
-
-        protected function table()
-        {
-            return 'authors';
-        }
-    }
-
-> {tip} The `SoftDeletes` trait will automatically cast the `deleted_at` attribute to a `DateTime` instance for you.
-
-Now, when you call the `delete` method on the model, the `deleted_at` column will be set to the current date and time. However, the model's database record will be left in the table. When querying a model that uses soft deletes, the soft deleted models will automatically be excluded from all query results.
-
-To determine if a given model instance has been soft deleted, you may use the `isTrashed` method, which is available only on "soft delete" models.
-
-    if ($author->isTrashed()) {
-        //
-    }
-
-<a name="configuring-soft-deleted-models"></a>
-#### Configuring Soft Deleted Models
-
-Soft delete column can be configured overriding method `softDeleteColumn` defined on model.
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-    use Varhall\Dbino\Traits\Timestamps;
-    use Varhall\Dbino\Traits\SoftDeletes;
-
-    class Author extends Model
-    {
-        use Timestamps;
-        use SoftDeletes;
-
-        protected function softDeleteColumn()
-        {
-            return 'was_removed';
-        }
-
-        protected function table()
-        {
-            return 'authors';
-        }
-    }
-
-
-<a name="restoring-soft-deleted-models"></a>
-#### Restoring Soft Deleted Models
-
-Sometimes you may wish to "un-delete" a soft deleted model. To restore a soft deleted model, you may call the `restore` method on a model instance. The `restore` method will set the model's `deleted_at` column to `null`:
-
-    $author->restore();
-
-
-<a name="permanently-deleting-models"></a>
-#### Permanently Deleting Models
-
-Sometimes you may need to truly remove a model from your database. You may use the `forceDelete` method to permanently remove a soft deleted model from the database table:
-
-    $author->forceDelete();
-
-<a name="querying-soft-deleted-models"></a>
-### Querying Soft Deleted Models
-
-<a name="including-soft-deleted-models"></a>
-#### Including Soft Deleted Models
-
-As noted above, soft deleted models will automatically be excluded from query results. However, you may force soft deleted models to be included in a query's results by calling the `withTrashed` method on the query:
-
-    $authors = Author::withTrashed();
-
-<a name="retrieving-only-soft-deleted-models"></a>
-#### Retrieving Only Soft Deleted Models
-
-The `onlyTrashed` method will retrieve **only** soft deleted models:
-
-    $authors = Author::onlyTrashed();
-
-<a name="duplicating-models"></a>
-## Duplicating Models
-
-You may create a copy of an existing model instance using the `duplicate` method. This method is particularly useful when you have model instances that share many of the same attributes. The clone is already saved in database.
-
-    use App\Models\Address;
-
-    $author = Author::create([
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
-
-    $clone = $author->duplicate();
-
-Values can be automatically prefilled or excluded from created clone.
-
-    use App\Models\Address;
-
-    $author = Author::create([
-        'name'    => 'Hans',
-        'surname' => 'Winkler',
-        'enabled' => true
-    ]);
-
-    $clone = $author->duplicate([ 'name' => 'Johann' ], [ 'enabled' ]);
-
-<a name="scopes"></a>
 ## Scopes
 
-Sometimes you have data in a table but these data should not available only in some views. As example
-we can use `Post` where some posts belong to some tenants. You can simply narrow the results manually
-using `where` condition, but with `Scope` trait is the manipulation much easier.
+A scope is a condition added to every query of the model: `all()`, `where()`, `find()`, and the model's collections in relations.
 
-    namespace App\Models;
+### Scope trait
 
-    use Varhall\Dbino\Model;
-    use Varhall\Dbino\Traits\Scope;
+The `Scope` trait restricts the model to fixed column values, typically for multi-tenant tables:
 
-    class Post extends Model
+```php
+use Varhall\Dbino\Traits\Scope;
+
+class Post extends Model
+{
+    use Scope;
+
+    protected function scopeDefinition(): array
     {
-        use Scope;
-
-        protected function scopeDefinition(): array
-        {
-            return [
-                'customer_id' => 1
-            ];
-        }
-
-        protected function table()
-        {
-            return 'posts';
-        }
+        return [
+            'customer_id' => 1,
+        ];
     }
 
-Querying the table, result will be only Posts having column `customer_id = 1`.
+    protected function table()
+    {
+        return 'posts';
+    }
+}
+```
 
-Since the scope is defined, columns are also set automatically. This means that
+All queries then contain `customer_id = 1`, and every saved post gets `customer_id` set to `1`:
 
-    Post::create([ 'title' => 'Awesome post' ])
+```php
+Post::create([ 'title' => 'Awesome post' ]);     // customer_id = 1
+```
 
-fills automatically `customer_id` set to 1.
+The value is written on every save and overwrites a value you assign. It is set using events, so mass operations ignore it.
 
-> {note} Scope columns use events. Notice that these events are not triggered in some cases, especially
-> within mass operations.
+To query without the restriction, pass the column or columns:
 
-Sometimes you need to retrieve unscoped data. This can be done using `unscoped` method and pass scoped column or array of columns. 
+```php
+Post::unscoped('customer_id');
+```
 
-    $posts = Post::unscoped('customer_id');
-
-<a name="custom-scopes"></a>
 ### Custom scopes
 
-Some traits are internally using scopes. For example `SoftDeletes` trait uses scope `deleted_at` to filter out soft deleted models. You can define your own scopes using `addScope` method.
-This is usually configured in `setup` method. This means that selecting data from database will be always scoped and
-only Posts with value `1` in column `customer_id` will be returned.
+Register a scope in `setup()` using `addScope()`. The optional second argument names the scope; without it the scope's class name is used.
 
-    namespace App\Models;
+```php
+use Varhall\Dbino\Collections\Collection;
+use Varhall\Dbino\Scopes\ClosureScope;
+use Varhall\Dbino\Scopes\ColumnScope;
 
-    use Varhall\Dbino\Model;
-
-    class Post extends Model
+class Post extends Model
+{
+    protected function setup()
     {
-        protected function setup()
-        {
-            $this->addScope(new ColumnScope('customer_id', 1), 'my-scope');
-        }
+        // WHERE published = 1
+        $this->addScope(new ColumnScope('published', true), 'published');
 
-        protected function table()
-        {
-            return 'posts';
-        }
+        // any condition or ordering
+        $this->addScope(new ClosureScope(fn(Collection $posts) => $posts->order('created_at DESC')), 'newest');
     }
 
-During the registration of scope you can define its name. This name is used to remove scope from model. Another
-purpose of scope name is to allow retrieve unscoped data. This can be done using `withoutScope` method on repository.
-The result is standard `Collection` so you can use all of its methods (e.g. `where`).
-
-    $posts = Post::withoutScope('my-scope');
-
-<a name="events"></a>
-## Events
-
-Dbino models dispatch several events, allowing you to hook into the following moments in a model's lifecycle: `creating`, `created`, `updating`, `updated`, `saving`, `saved`, `deleting`, `deleted`, `restoring`, `restored`.
-
-When a new model is saved for the first time, the `creating` and `created` events will dispatch. The `updating` / `updated` events will dispatch when an existing model is modified and the `save` method is called. The `saving` / `saved` events will dispatch when a model is created or updated - even if the model's attributes have not been changed.
-
-Events can be handled on both Model and Repository classes.
-
-<a name="model-events"></a>
-### Model Events
-
-To start listening to model events, register event handler using on method. This handler is bound to current instance only. But using setup method it can be registered globally.
-
-    namespace App\Models;
-
-    use Varhall\Dbino\Model;
-    use Varhall\Dbino\Events\UpdateArgs;
-
-    class Author extends Model
+    protected function table()
     {
-        protected function setup()
-        {
-            $this->on('updated', function(UpdateArgs $args) {
-                // ...
-            });
-        }
-
-        protected function table()
-        {
-            return 'authors';
-        }
+        return 'posts';
     }
+}
+```
 
-<a name="repository-events"></a>
-### Repository events
+For reusable scopes implement `Varhall\Dbino\Scopes\Scope`:
 
-For some cases Repository events can be very useful. The main reason for Repository events to be used is possibility to call methods on DI services.
+```php
+use Varhall\Dbino\Collections\Collection;
+use Varhall\Dbino\Scopes\Scope;
 
-All the default triggered events are exactly the same as with Model Events.
-
-    namespace App\Repositories;
-
-    use Varhall\Dbino\Repository;
-    use Varhall\Dbino\Events\UpdateArgs;
-
-    class AuthorsRepository extends Repository
+class PublishedScope implements Scope
+{
+    public function filter(Collection $collection): void
     {
-        protected $rabbit;
-
-        public function __construct(RabbitMQ $rabbit)
-        {
-            $this->rabbit = $rabbit;
-
-            // Raise RabbitMQ event anytime the Author is updated
-
-            $this->on('updated', function(UpdateArgs $args) {
-                $this->rabbit->push('authors', $args->instance->toArray());
-            });
-        }
+        $collection->where('published_at <= ?', new \DateTime());
     }
+}
+```
 
-<a name="custom-events"></a>
-### Custom events
+`removeScope($name)` removes a scope again, for example in a subclass.
 
-The predefined events are not the only one. You can raise and handle any event you want. The usage is same for Model and Repository events.
+### Querying without a scope
 
-    namespace App\Repositories;
+`withoutScope()` returns a collection without the named scope or scopes:
 
-    use Varhall\Dbino\Repository;
-    use Varhall\Dbino\Events\UpdateArgs;
+```php
+Post::withoutScope('published');
+Post::withoutScope([ 'published', 'newest' ]);
+```
 
-    class AuthorsRepository extends Repository
-    {
-        public function __construct()
-        {
-            $this->on('custom_event', function($args) {
-                // ...
-            });
-        }
+Built-in traits use these scope names:
 
-        public function findByCategory($category)
-        {
-            // ...
-
-            $this->raise('custom_event', $category);
-        }
-    }
+| Trait | Scope name | Shortcut |
+|---|---|---|
+| `SoftDeletes` | `soft-delete` | `withTrashed()` |
+| `Scope` | `scope.{column}` | `unscoped('{column}')` |
+| `TreeNode` | `tree-node` (ordering by left position) | |

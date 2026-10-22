@@ -76,16 +76,32 @@ class ManyToManySelectionTest extends DatabaseTestCase
 
     public function testEvents()
     {
-        $tags = [1, 2, 4];
+        $tags = [ 1, 2, 4 ];
+        $calls = [];
 
         Book::find(1)->tags()
-            ->on('beforeSync', function($collection, $values) use ($tags) {
-                Assert::equal($tags, $values);
+            ->on('beforeSync', function($selection, $values) use (&$calls) {
+                $calls[] = [ 'before', $values ];
             })
-            ->onAfterSync(function($collection, $values) use ($tags) {
-                Assert::equal($tags, $values);
+            ->on('afterSync', function($selection, $values) use (&$calls) {
+                $calls[] = [ 'after', $values ];
             })
             ->sync($tags);
+
+        Assert::equal([ [ 'before', $tags ], [ 'after', $tags ] ], $calls);
+    }
+
+    public function testEventsOnSelection()
+    {
+        $calls = 0;
+
+        $tags = Book::find(1)->tags();
+        $tags->getSelection()->on('beforeSync', function() use (&$calls) {
+            $calls++;
+        });
+        $tags->sync([ 1 ]);
+
+        Assert::same(1, $calls);
     }
 
 }

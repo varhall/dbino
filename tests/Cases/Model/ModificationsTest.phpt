@@ -3,6 +3,7 @@
 namespace Tests\Cases\Model;
 
 use Nette\InvalidStateException;
+use Nette\Security\Passwords;
 use Tester\Assert;
 use Tester\Expect;
 use Tester\TestCase;
@@ -13,6 +14,13 @@ use Varhall\Dbino\Tests\Models\Tag;
 use Varhall\Testino\Testino;
 
 require_once __DIR__ . '/../../bootstrap.php';
+
+class HashedAuthor extends Author
+{
+    protected $casts = [
+        'password' => 'hash',
+    ];
+}
 
 class ModificationsTest extends DatabaseTestCase
 {
@@ -49,6 +57,49 @@ class ModificationsTest extends DatabaseTestCase
         Assert::equal(array_merge($author->toArray(), [
             'updated_at' => Expect::type('string')
         ]), $result);
+    }
+
+    public function testUpdateMethod()
+    {
+        $author = Author::find(1);
+
+        Assert::true($author->update([ 'name' => 'Michael' ]));
+        Assert::true($author->isSaved());
+        Assert::equal('Michael', Author::find(1)->name);
+    }
+
+    public function testUpdateMethod_unsaved()
+    {
+        Assert::exception(fn() => Author::instance()->update([ 'name' => 'Michael' ]), InvalidStateException::class);
+    }
+
+    public function testSubclassKeepsParentTraits()
+    {
+        $author = HashedAuthor::create([
+            'name'      => 'Johann',
+            'surname'   => 'Mauer',
+            'web'       => 'https://www.jmau.de',
+            'email'     => 'johan@jmau.de',
+            'password'  => 'secret',
+        ]);
+
+        Assert::type(\DateTimeInterface::class, $author->created_at);
+        Assert::null(HashedAuthor::find(4));
+    }
+
+    public function testDuplicateKeepsHash()
+    {
+        $author = HashedAuthor::create([
+            'name'      => 'Johann',
+            'surname'   => 'Mauer',
+            'web'       => 'https://www.jmau.de',
+            'email'     => 'johan@jmau.de',
+            'password'  => 'secret',
+        ]);
+
+        $clone = $author->duplicate();
+
+        Assert::true((new Passwords())->verify('secret', $clone->password));
     }
 
     public function testDelete()

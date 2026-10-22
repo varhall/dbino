@@ -15,6 +15,8 @@ class Repository
 
     protected Configuration $configuration;
 
+    private bool $bootstrapped = false;
+
 
     /// GETTERS & SETTERS
 
@@ -53,25 +55,47 @@ class Repository
 
     }
 
+    /**
+     * @internal Called by Dbino, runs setup() only once per instance
+     */
+    public function bootstrap(Configuration $configuration, Explorer $explorer): static
+    {
+        $this->configuration = $configuration;
+        $this->explorer = $explorer;
+
+        if (!$this->bootstrapped) {
+            $this->bootstrapped = true;
+            $this->setup();
+        }
+
+        return $this;
+    }
+
     /// PUBLIC METHODS
     
     public function all(): Collection
     {
-        $collection = new Collection($this->explorer->table($this->configuration->table), $this->configuration);
-
-        // conditional where
-        $collection->on('call', function(Collection $collection, string $method, array $arguments) {
-            $this->conditionalWhere($collection, $method, $arguments);
-        });
-
-        // dynamic where
-        $collection->on('call', function(Collection $collection, string $method, array $arguments) {
-            $this->dynamicWhere($collection, $method, $arguments);
-        });
+        $collection = $this->prepareCollection(new Collection($this->explorer->table($this->configuration->table), $this->configuration));
 
         foreach ($this->configuration->scopes as $scope) {
             $scope->filter($collection);
         }
+
+        return $collection;
+    }
+
+    /**
+     * @internal Adds conditional calls (whereIf(), ...) and custom query methods (where{Name}) to the collection
+     */
+    public function prepareCollection(Collection $collection): Collection
+    {
+        $collection->on('call', function(Collection $collection, string $method, array $arguments) {
+            $this->conditionalWhere($collection, $method, $arguments);
+        });
+
+        $collection->on('call', function(Collection $collection, string $method, array $arguments) {
+            $this->dynamicWhere($collection, $method, $arguments);
+        });
 
         return $collection;
     }
@@ -83,8 +107,16 @@ class Repository
 
     public function withoutScope(string|array $name): Collection
     {
-        $this->configuration->scopes = array_filter($this->configuration->scopes, fn($key) => !in_array($key, (array) $name), ARRAY_FILTER_USE_KEY);
-        return static::all();
+        // swap the configuration only for this call, so an overridden all() still applies
+        $original = $this->configuration;
+        $this->configuration = clone $original;
+        $this->configuration->scopes = array_filter($original->scopes, fn($key) => !in_array($key, (array) $name), ARRAY_FILTER_USE_KEY);
+
+        try {
+            return $this->all();
+        } finally {
+            $this->configuration = $original;
+        }
     }
 
     public function find($id): Model|Collection|null

@@ -29,6 +29,27 @@ class HashCastTest extends ContainerTestCase
 
         Assert::equal('xxx', $cast->set(\Mockery::mock(Model::class), null, 'foo'));
     }
+
+    public function testSetKeepsHash()
+    {
+        $passwords = \Mockery::mock(Passwords::class);
+        $passwords->shouldNotReceive('hash');
+
+        $cast = new HashCast($passwords);
+        $hash = password_hash('foo', PASSWORD_DEFAULT);
+
+        Assert::same($hash, $cast->set(\Mockery::mock(Model::class), null, $hash));
+    }
+
+    public function testSetNull()
+    {
+        $passwords = \Mockery::mock(Passwords::class);
+        $passwords->shouldNotReceive('hash');
+
+        $cast = new HashCast($passwords);
+
+        Assert::null($cast->set(\Mockery::mock(Model::class), null, null));
+    }
 }
 
 (new HashCastTest())->run();
