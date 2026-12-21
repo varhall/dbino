@@ -112,6 +112,11 @@ class ReadTest extends DatabaseTestCase
         
         Assert::equal($expected, $result->toArray());
     }
+
+    public function testFindOrFailMultiple()
+    {
+        Assert::exception(fn() => Author::findOrFail([ 1, 2 ]), \Nette\NotSupportedException::class);
+    }
 }
 
 (new ReadTest())->run();

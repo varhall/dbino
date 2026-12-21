@@ -2,6 +2,13 @@
 
 namespace Varhall\Dbino;
 
+/**
+ * @property class-string<Model> $model
+ * @property string $table
+ * @property class-string $repository
+ * @property array<string, mixed> $casts
+ * @property array<string, Scopes\Scope> $scopes
+ */
 class Configuration
 {
     protected Dbino $dbino;

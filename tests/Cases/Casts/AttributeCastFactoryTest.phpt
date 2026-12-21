@@ -64,6 +64,13 @@ class AttributeCastFactoryTest extends ContainerTestCase
         Assert::false($result->nullable);
         Assert::false($result->primitive);
     }
+
+    public function testInvalidClass()
+    {
+        $factory = $this->getContainer()->getByType(AttributeCastFactory::class);
+
+        Assert::exception(fn() => $factory->create([]), \Nette\InvalidArgumentException::class, 'Required Cast null%a%');
+    }
 }
 
 (new AttributeCastFactoryTest())->run();

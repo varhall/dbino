@@ -31,6 +31,7 @@ trait TreeNode
         $right = $config->treeColumns()->right;
 
         $hasSoftDelete = Reflection::hasTrait(static::class, SoftDeletes::class);
+        // @phpstan-ignore method.notFound (defined by SoftDeletes)
         $sdColumn = $hasSoftDelete ? $config->softDeleteColumn() : null;
 
         $softDeletes = (object) [
@@ -38,6 +39,7 @@ trait TreeNode
             'select'    => $hasSoftDelete ? "AND t2.{$sdColumn} IS null" : '',
         ];
 
+        // @phpstan-ignore argument.type (names of tables and columns come from the model, not from the user)
         return DbinoLocator::get()->explorer()->query("SELECT t0.id AS id, 
                                 (SELECT GROUP_CONCAT(t2.{$column} ORDER BY t2.{$left} SEPARATOR '{$separator}')
                                     FROM {$table} t2 
@@ -56,7 +58,7 @@ trait TreeNode
     {
         $data = static::all()->asArray();
 
-        $items = static::traverse($data);
+        $items = self::traverse($data);
         return static::where('id NOT', $items);
     }
 
@@ -69,7 +71,7 @@ trait TreeNode
             $r = $item->{$item->treeColumns()->right};
 
             if ($l === $left + 1 && (is_null($right) || $r < $right)) {
-                $tree = array_merge($tree, [$item->id], static::traverse(array_filter($data, function ($x) use ($l, $r) {
+                $tree = array_merge($tree, [$item->id], self::traverse(array_filter($data, function ($x) use ($l, $r) {
                     return $x->{$x->treeColumns()->left} > $l && $x->{$x->treeColumns()->right} < $r;
                 }), $l, $r));
 
@@ -134,11 +136,11 @@ trait TreeNode
 
     public function path($separator = ' > ')
     {
-        if (!static::$cache)
-            static::$cache = new Cache(new MemoryStorage());
+        if (!self::$cache)
+            self::$cache = new Cache(new MemoryStorage());
 
         $key = [ 'tree-paths', static::class, $separator ];
-        $result = static::$cache->load($key, function() use ($separator) {
+        $result = self::$cache->load($key, function() use ($separator) {
             return static::paths('name', $separator)->fetchPairs('id');
         });
 

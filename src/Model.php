@@ -26,9 +26,10 @@ use Varhall\Utilino\Utils\Reflection;
  * @method static $this find($id)
  * @method static $this findOrDefault($id, array $data = [])
  * @method static $this findOrFail($id)
- * @method static instance(array $data = [])
- * @method static create(array $data = [])
+ * @method static static instance(array $data = [])
+ * @method static static create(array $data = [])
  * @method static array columns()
+ * @method static Collection withoutScope(string|array $name)
  * @method static Collection withTrashed()
  * @method static Collection onlyTrashed()
  */
@@ -85,7 +86,7 @@ abstract class Model implements ISerializable, \ArrayAccess
     {
         // call method with attribute name if exists
         if (method_exists($this, $key)) {
-            $value = call_user_func([$this, $key]);
+            $value = $this->$key();
             return $value;
         }
 
@@ -93,7 +94,7 @@ abstract class Model implements ISerializable, \ArrayAccess
 
         // call camel case method with attribute name if exists
         if (method_exists($this, $camelKey)) {
-            $value = call_user_func([$this, $camelKey]);
+            $value = $this->$camelKey();
             return $value;
         }
 
@@ -120,7 +121,7 @@ abstract class Model implements ISerializable, \ArrayAccess
             $attribute = null;
         }
 
-        $value = call_user_func([$this, $accessor], $attribute);
+        $value = $this->$accessor($attribute);
         return $value;
     }
 
@@ -131,7 +132,7 @@ abstract class Model implements ISerializable, \ArrayAccess
         // call mutator getter if exists
         $mutator = 'set' . ucfirst($camelName) . 'Attribute';
         if (method_exists($this, $mutator)) {
-            call_user_func([$this, $mutator], $value);
+            $this->$mutator($value);
 
             // set value
         } else {
@@ -151,7 +152,7 @@ abstract class Model implements ISerializable, \ArrayAccess
             throw new \Nette\MemberAccessException("Method {$name} not found in class " . get_class($repository) . '.' . $hint);
         }
 
-        return call_user_func_array([ $repository, $name ], $arguments);
+        return $repository->$name(...$arguments);
     }
 
 
@@ -182,7 +183,7 @@ abstract class Model implements ISerializable, \ArrayAccess
     
     public static function configuration(): Configuration
     {
-        return (new static(DbinoLocator::get()))->getConfiguration();
+        return (new static(DbinoLocator::get()))->getConfiguration(); // @phpstan-ignore new.static
     }
 
 
@@ -288,13 +289,13 @@ abstract class Model implements ISerializable, \ArrayAccess
         }
 
         $args = new DeleteArgs([
-            'id'        => $this->row->getPrimary(),
+            'id'        => $this->getSavedRow()->getPrimary(),
             'instance'  => $this,
             'soft'      => false
         ]);
 
         $this->raise('deleting', $args);
-        $result = $this->row->delete();
+        $result = $this->getSavedRow()->delete();
         $this->raise('deleted', $args);
 
         return $result;
@@ -307,9 +308,11 @@ abstract class Model implements ISerializable, \ArrayAccess
         }
 
         $except = array_merge(
+            // @phpstan-ignore method.notFound (defined by the trait)
             Reflection::hasTrait($this, Timestamps::class) ? array_values($this->timestampsColumns()) : [],
+            // @phpstan-ignore property.notFound (calls softDeleteColumn() of the trait)
             Reflection::hasTrait($this, SoftDeletes::class) ? (array) $this->softDeleteColumn : [],
-            (array) $this->row->getTable()->getPrimary(false),
+            (array) $this->getSavedRow()->getTable()->getPrimary(false),
             $except
         );
 
@@ -389,7 +392,8 @@ abstract class Model implements ISerializable, \ArrayAccess
     protected function updateInstance()
     {
         // prcompute data
-        $originals = $this->row->toArray();
+        $row = $this->getSavedRow();
+        $originals = $row->toArray();
         $diff = array_filter($this->attributes, function($value, $key) use ($originals) {
             return $value != $originals[$key];
         }, ARRAY_FILTER_USE_BOTH);
@@ -398,14 +402,14 @@ abstract class Model implements ISerializable, \ArrayAccess
         $args = new UpdateArgs([
             'data'      => $this->toNativeArray(),
             'instance'  => $this,
-            'id'        => $this->row->getPrimary(),
+            'id'        => $row->getPrimary(),
             'diff'      => $diff
         ]);
 
         $this->raise('updating', $args);
 
         // update
-        $result = $this->row->update($this->prepareDbData($this->attributes));
+        $result = $row->update($this->prepareDbData($this->attributes));
 
         // raise events
         $this->raise('updated', $args);
@@ -413,20 +417,30 @@ abstract class Model implements ISerializable, \ArrayAccess
         return $result;
     }
 
+    /**
+     * @param class-string<Model> $class
+     * @return Collection
+     */
     protected function hasMany(string $class, ?string $throughColumn = null): ICollection
     {
         $repository = $this->dbino->repository($class);
         $configuration = $repository->getConfiguration();
-        $related = $this->row->related($configuration->table, $throughColumn);
+        $related = $this->getSavedRow()->related($configuration->table, $throughColumn);
 
         return $repository->prepareCollection(new GroupedCollection($related, $configuration));
     }
 
+    /**
+     * @param class-string<Model> $class
+     */
     protected function hasOne(string $class, ?string $throughColumn = null): ?Model
     {
         return $this->hasMany($class, $throughColumn)->first();
     }
 
+    /**
+     * @param class-string<Model> $class
+     */
     protected function belongsTo(string $class, ?string $throughColumn = null): ?Model
     {
         if ($this->isNew()) {
@@ -434,7 +448,7 @@ abstract class Model implements ISerializable, \ArrayAccess
         }
 
         $table = $class::configuration()->table;
-        $ref = $this->row->ref($table, $throughColumn);
+        $ref = $this->getSavedRow()->ref($table, $throughColumn);
 
         if (!$ref) {
             return null;
@@ -446,18 +460,20 @@ abstract class Model implements ISerializable, \ArrayAccess
     /**
      * Maps many to many relationship. Example reference from Student (current) to Course (related):
      *
-     * @param string $class Target class Course::class
+     * @param class-string<Model> $class Target class Course::class
      * @param string $intermediateTable Intermediate table student_courses
      * @param string $foreignColumn Column in intermediate table pointing to current class (student_id)
      * @param string $referenceColumn Column in intermediate table pointing to related class (course_id)
+     * @return Collection
      */
     protected function belongsToMany(string $class, string $intermediateTable, string $foreignColumn, string $referenceColumn): ICollection
     {
         $repository = $this->dbino->repository($class);
         $configuration = $repository->getConfiguration();
 
-        $intermediate = $this->row->related($intermediateTable, $foreignColumn);
-        $result = new ManyToManySelection($intermediate, $intermediateTable, $configuration->table, $foreignColumn, $referenceColumn, $this->row->getPrimary());
+        $row = $this->getSavedRow();
+        $intermediate = $row->related($intermediateTable, $foreignColumn);
+        $result = new ManyToManySelection($intermediate, $intermediateTable, $configuration->table, $foreignColumn, $referenceColumn, $row->getPrimary());
 
         return $repository->prepareCollection(new GroupedCollection($result, $configuration));
     }
@@ -480,7 +496,7 @@ abstract class Model implements ISerializable, \ArrayAccess
             $method = 'initialize' . $trait->getShortName();
 
             if (method_exists($this, $method)) {
-                call_user_func([ $this, $method ]);
+                $this->$method();
             }
         }
     }
@@ -496,13 +512,13 @@ abstract class Model implements ISerializable, \ArrayAccess
         $value = null;
 
         try {
-            if (!$this->isNew()) {
+            if ($this->row !== null) {
                 $value = $this->row->$key;
             }
 
-        } catch (\Nette\MemberAccessException $ex) {
-            $this->row->accessColumn(null);
-            $value = $this->row->$key;
+        } catch (\Nette\MemberAccessException $ex) { // @phpstan-ignore catch.neverThrown (thrown by ActiveRow::__get())
+            $this->row?->accessColumn(null);
+            $value = $this->row?->$key;
         }
 
         return $this->readField($key, $value);
@@ -522,9 +538,9 @@ abstract class Model implements ISerializable, \ArrayAccess
 
     protected function toNativeArray(): array
     {
-        $values = array_merge(!$this->isNew() ? $this->row->toArray() : [], $this->attributes);
+        $values = array_merge($this->row?->toArray() ?? [], $this->attributes);
 
-        if (!$values || !is_array($values)) {
+        if (!$values) {
             throw new \Nette\InvalidStateException('Unable convert row to array');
         }
 
@@ -590,6 +606,11 @@ abstract class Model implements ISerializable, \ArrayAccess
         return $result;
     }
     
+    private function getSavedRow(): ActiveRow
+    {
+        return $this->row ?? throw new \Nette\InvalidStateException('Model ' . static::class . ' is not saved');
+    }
+
     protected function getConfiguration(): Configuration
     {
         return new Configuration($this->dbino, [

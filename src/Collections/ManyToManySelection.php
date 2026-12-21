@@ -41,7 +41,7 @@ class ManyToManySelection extends GroupedSelection
 
         foreach (get_object_vars($selection) as $property => $value) {
             $reflectionProperty = new \ReflectionProperty($this, $property);
-            if ($reflectionProperty && !$reflectionProperty->isReadOnly()) {
+            if (!$reflectionProperty->isReadOnly()) {
                 $reflectionProperty->setValue($this, $value);
             }
         }
@@ -127,7 +127,7 @@ class ManyToManySelection extends GroupedSelection
 
         $sql = preg_replace('/(from [^ ]+)/i', '$1 ' . $join, $sql);
 
-        return $sql;
+        return $sql ?? throw new \Nette\InvalidStateException('Unable to join table ' . $this->referencedTable . ': ' . preg_last_error_msg());
     }
 
     public function insert(iterable $data): ActiveRow|array|int

@@ -9,6 +9,10 @@ use Varhall\Utilino\Collections\ICollection;
 
 require_once __DIR__ . '/../../bootstrap.php';
 
+class ChildCategory extends Category
+{
+}
+
 class TreeNodeTest extends DatabaseTestCase
 {
     private function assertName(array $expected, ICollection $collection)
@@ -161,6 +165,14 @@ class TreeNodeTest extends DatabaseTestCase
 
         Assert::equal(100, $category->lpos);
         Assert::equal(101, $category->rpos);
+    }
+
+    public function testSubclass()
+    {
+        $id = Category::where('name', 'RAM')->first()->id;
+
+        Assert::equal('Computers > RAM', ChildCategory::find($id)->path());
+        Assert::equal(Category::orphans()->count(), ChildCategory::orphans()->count());
     }
 }
 

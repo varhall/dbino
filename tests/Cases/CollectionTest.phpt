@@ -13,6 +13,14 @@ use Varhall\Utilino\Collections\ArrayCollection;
 
 require_once __DIR__ . '/../bootstrap.php';
 
+class BookTag extends \Varhall\Dbino\Model
+{
+    protected function table()
+    {
+        return 'book_tags';
+    }
+}
+
 class CollectionTest extends DatabaseTestCase
 {
     /** @var Collection */
@@ -563,6 +571,23 @@ class CollectionTest extends DatabaseTestCase
 
 
 
+
+    public function testKeys_CompositePrimaryKey()
+    {
+        Assert::exception(fn() => BookTag::all()->keys(), \Nette\NotSupportedException::class, '%a%composite primary key%a%');
+    }
+
+    public function testValues_Models()
+    {
+        foreach ($this->collection->values() as $item) {
+            Assert::type(\Varhall\Dbino\Model::class, $item);
+        }
+    }
+
+    public function testValues_CompositePrimaryKey()
+    {
+        Assert::count(BookTag::all()->count('*'), BookTag::all()->values());
+    }
 }
 
 (new CollectionTest())->run();

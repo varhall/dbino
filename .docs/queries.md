@@ -53,11 +53,12 @@ $books = Book::where('author_id', $johns);
 | `min($column)`, `max($column)`, `sum($column)` | aggregate value |
 | `fetchField($column)` | single value |
 | `keys()` | primary keys |
-| `fetchPairs($key, $value)`, `values()` | raw Nette rows or values |
+| `values()` | models as a plain `ArrayCollection` |
+| `fetchPairs($key, $value)` | raw Nette rows or values |
 | `fetchAssoc($path)` | nested arrays of raw column values |
 
 > [!NOTE]
-> `fetchPairs()`, `fetchAssoc()` and `values()` return Nette data, not models, so casts, accessors and dynamic properties are not applied. Use `fetchPairs($key, $value)` for scalar values, or build the array from models: `$authors->map(...)`.
+> `fetchPairs()` and `fetchAssoc()` return Nette data, not models, so casts, accessors and dynamic properties are not applied. Use `fetchPairs($key, $value)` for scalar values, or build the array from models: `$authors->map(...)`.
 
 `insert()`, `update()` and `delete()` on a collection are Nette mass operations, see [Mass updates](models.md#mass-updates).
 

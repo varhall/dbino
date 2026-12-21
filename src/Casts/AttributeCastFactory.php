@@ -48,12 +48,13 @@ class AttributeCastFactory
         $args = array_map(fn($x) => is_string($x) ? explode(',', $x) : (array) $x, $args);
         $args = array_merge(...$args);
 
-        if (array_key_exists($class, $this->casts)) {
+        if (is_string($class) && array_key_exists($class, $this->casts)) {
             $class = $this->casts[$class];
         }
 
-        if (!is_subclass_of($class, AttributeCast::class)) {
-            throw new InvalidArgumentException("Required Cast {$class} is not type of " . AttributeCast::class);
+        if (!is_string($class) || !is_subclass_of($class, AttributeCast::class)) {
+            $name = is_string($class) ? $class : get_debug_type($class);
+            throw new InvalidArgumentException("Required Cast {$name} is not type of " . AttributeCast::class);
         }
 
         return $this->container->createInstance($class, $args);

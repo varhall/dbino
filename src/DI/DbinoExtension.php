@@ -30,6 +30,11 @@ class DbinoExtension extends CompilerExtension
 
         foreach ($builder->findByType(Repository::class) as $name => $definition) {
             $class = $definition->getType();
+
+            if ($class === null) {
+                continue;
+            }
+
             $reflection = new \ReflectionClass($class);
             $attribute = $reflection->getAttributes(Handle::class)[0] ?? null;
 
@@ -55,7 +60,7 @@ class DbinoExtension extends CompilerExtension
             ));
 
             // class attributes are not part of the hash Nette uses to detect changed classes
-            $this->compiler->addDependencies([ $reflection->getFileName() ]);
+            $this->compiler->addDependencies(array_filter([ $reflection->getFileName() ]));
         }
 
         $dbino = $builder->getDefinitionByType(Dbino::class);

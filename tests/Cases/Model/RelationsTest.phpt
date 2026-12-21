@@ -101,6 +101,16 @@ class RelationsTest extends DatabaseTestCase
 
         Assert::equal($expected, $books->map(function($item) { return $item->title; })->toArray());
     }
+
+    public function testHasManyUnsaved()
+    {
+        Assert::exception(fn() => Author::instance()->books(), \Nette\InvalidStateException::class, '%a%is not saved');
+    }
+
+    public function testBelongsToManyUnsaved()
+    {
+        Assert::exception(fn() => Book::instance()->tags(), \Nette\InvalidStateException::class, '%a%is not saved');
+    }
 }
 
 (new RelationsTest())->run();

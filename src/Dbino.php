@@ -24,7 +24,7 @@ class Dbino
      */
     public static function initialize(Container $container): void
     {
-        DbinoLocator::set(new static($container));
+        DbinoLocator::set(new static($container)); // @phpstan-ignore new.static
     }
 
     /**
@@ -53,7 +53,9 @@ class Dbino
                 throw new InvalidStateException("Model {$model} is handled by {$bound['class']} (#[Handle]), but {$model}::repository() returns {$class}.");
             }
 
-            return $this->container->getService($bound['service']);
+            /** @var Repository $repository */
+            $repository = $this->container->getService($bound['service']);
+            return $repository;
         }
 
         if ($class === Repository::class) {

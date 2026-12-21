@@ -12,7 +12,7 @@ csf:
 	vendor/bin/codefixer src tests
 
 phpstan:
-	vendor/bin/phpstan analyse -l max -c phpstan.neon src
+	vendor/bin/phpstan analyse -c phpstan.neon --memory-limit=1G
 
 tests:
 	vendor/bin/tester -s -p php --colors 1 -C tests/Cases/$(FILE)

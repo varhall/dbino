@@ -79,7 +79,7 @@ composer install
 DATABASE_DSN='mysql:host=127.0.0.1' DATABASE_USER=root DATABASE_PASSWORD=secret make tests
 ```
 
-Run a single file with `make tests FILE=Model/RepositoryTest.phpt`, or generate a coverage report with `make coverage`. CI runs the suite on PHP 8.1–8.6 with MariaDB, see [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
+Run a single file with `make tests FILE=Model/RepositoryTest.phpt`, or generate a coverage report with `make coverage`. Static analysis (PHPStan, level 8) runs with `make phpstan`. CI runs the suite on PHP 8.1–8.6 with MariaDB, see [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
 
 ## Maintainers
 

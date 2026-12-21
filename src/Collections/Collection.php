@@ -5,6 +5,7 @@ namespace Varhall\Dbino\Collections;
 use Nette\Database\Table\ActiveRow;
 use Nette\Database\Table\GroupedSelection;
 use Nette\Database\Table\Selection;
+use Nette\NotSupportedException;
 use Varhall\Dbino\Configuration;
 use Varhall\Dbino\Model;
 use Varhall\Dbino\Traits\Events;
@@ -70,7 +71,7 @@ class Collection implements ICollection, \Iterator
     public function __call(string $name, array $arguments): mixed
     {
         if (method_exists($this->table, $name)) {
-            $result = call_user_func_array([$this->table, $name], $arguments);
+            $result = $this->table->$name(...$arguments);
 
             if ($result === $this->table) {
                 return $this;
@@ -115,6 +116,20 @@ class Collection implements ICollection, \Iterator
     protected function createModel(ActiveRow $row): Model
     {
         return new ($this->configuration->model)($this->configuration->getDbino(), $row);
+    }
+
+    /**
+     * Name of the primary key column, composite keys can not be used as keys of an array
+     */
+    private function primaryColumn(): string
+    {
+        $primary = $this->table->getPrimary();
+
+        if (is_array($primary)) {
+            throw new NotSupportedException("Table {$this->table->getName()} has a composite primary key.");
+        }
+
+        return $primary;
     }
 
     protected function toArrayCollection()
@@ -269,7 +284,9 @@ class Collection implements ICollection, \Iterator
     }
 
     /**
-     * @return Reduces level of collection
+     * Reduces level of collection
+     *
+     * @return ICollection
      */
     public function flatten()
     {
@@ -313,7 +330,7 @@ class Collection implements ICollection, \Iterator
      */
     public function keys()
     {
-        return new ArrayCollection(array_keys($this->fetchPairs($this->table->getPrimary())));
+        return new ArrayCollection(array_keys($this->fetchPairs($this->primaryColumn())));
     }
 
     /**
@@ -451,17 +468,18 @@ class Collection implements ICollection, \Iterator
     }
 
     /**
-     * Returns collection of values
+     * Returns collection of models
      *
      * @return ICollection
      */
     public function values()
     {
-        return new ArrayCollection(array_values($this->fetchPairs($this->table->getPrimary())));
+        return new ArrayCollection(array_values($this->fetchAll()));
     }
 
     public function search($value, ?callable $func = null)
     {
+        /** @var callable $func Model::search() is forwarded to the repository */
         $func = $func !== null ? $func : [$this->configuration->model, 'search'];
 
         return call_user_func($func, $this, $value);
@@ -469,7 +487,6 @@ class Collection implements ICollection, \Iterator
 
     public function asArray()
     {
-        $this->refresh();
         return array_values($this->fetchAll());
     }
 
@@ -570,7 +587,9 @@ class Collection implements ICollection, \Iterator
 
     public function current(): mixed
     {
-        return $this->createModel($this->table->current());
+        $row = $this->table->current();
+
+        return $row ? $this->createModel($row) : false;
     }
 
     public function next(): void

@@ -1,5 +1,27 @@
-includes:
-	- vendor/phpstan/phpstan-deprecation-rules/rules.neon
-	- vendor/phpstan/phpstan-nette/extension.neon
-	- vendor/phpstan/phpstan-nette/rules.neon
-	- vendor/phpstan/phpstan-strict-rules/rules.neon
+parameters:
+	level: 8
+	phpVersion: 80100
+	tmpDir: tests/tmp/phpstan
+
+	paths:
+		- src
+		# models using the traits, unused traits are not analysed
+		- tests/Fixtures/Models
+
+	scanDirectories:
+		- tests/Fixtures/Repositories
+
+	ignoreErrors:
+		# value types of arrays and generic classes are not annotated in the public API (array $data, Selection)
+		- identifier: missingType.iterableValue
+		- identifier: missingType.generics
+
+		# native types would break models, repositories and casts overriding these methods and properties
+		- identifier: missingType.parameter
+		- identifier: missingType.return
+		- identifier: missingType.property
+
+		# database columns are magic properties
+		-
+			identifier: property.notFound
+			path: tests/Fixtures/Models/*

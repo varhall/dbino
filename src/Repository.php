@@ -4,6 +4,7 @@ namespace Varhall\Dbino;
 
 use Nette\Database\Explorer;
 use Nette\InvalidArgumentException;
+use Nette\NotSupportedException;
 use Varhall\Dbino\Collections\Collection;
 use Varhall\Dbino\Traits\Events;
 
@@ -136,6 +137,10 @@ class Repository
             throw new InvalidArgumentException('Object not found');
         }
 
+        if ($item instanceof Collection) {
+            throw new NotSupportedException('Only a single primary key is supported, use find() for multiple ones');
+        }
+
         return $item;
     }
 
@@ -177,8 +182,8 @@ class Repository
             return;
         }
 
-        $method = preg_replace('/If$/i', '', $method);
-        call_user_func_array([ $collection, $method ], $arguments);
+        $method = substr($method, 0, -strlen('If'));
+        $collection->$method(...$arguments);
     }
 
     protected function dynamicWhere(Collection $collection, string $method, array $arguments): void
@@ -186,7 +191,7 @@ class Repository
         $method = 'where' . ucfirst(strtolower($method));
 
         if (method_exists($this, $method)) {
-            call_user_func_array([ $this, $method ], [ $collection, ...$arguments ]);
+            $this->$method($collection, ...$arguments);
         }
     }
 }
