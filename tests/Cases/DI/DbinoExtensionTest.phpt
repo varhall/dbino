@@ -59,6 +59,7 @@ class DbinoExtensionTest extends BaseTestCase
     public function testModelPointingToDifferentRepository()
     {
         $configurator = new Configurator();
+        unset($configurator->defaultExtensions['security']); // its user storage requires nette/http
         $configurator->setTempDirectory(dirname(TMP_DIR));
         $configurator->addConfig(CONFIG_DIR . '/tests.neon');
         $configurator->addConfig([ 'services' => [ ConflictingBooksRepository::class ] ]);

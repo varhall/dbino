@@ -22,6 +22,7 @@ trait TestContainer
     protected function createContainer()
     {
         $configurator = new Configurator();
+        unset($configurator->defaultExtensions['security']); // its user storage requires nette/http
 
         $configurator->setTempDirectory(dirname(TMP_DIR)); // shared container for performance purposes
         $configurator->setDebugMode(true);

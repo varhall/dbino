@@ -27,8 +27,7 @@
 		"ninjify/nunjuck": "^v0.4",
 		"mockery/mockery": "^1.6",
 		"nette/bootstrap": "^v3.2",
-		"nette/robot-loader": "^v4.1",
-		"nette/http": "^v3.3"
+		"nette/robot-loader": "^v4.1"
 	},
 
 	"autoload": {

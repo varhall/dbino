@@ -19,7 +19,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        php: [ "8.5", "8.4", "8.3", "8.2", "8.1" ]
+        php: [ "8.6", "8.5", "8.4", "8.3", "8.2", "8.1" ]
         os: [ubuntu-latest]
     services:
       database:
@@ -31,7 +31,7 @@ jobs:
           MYSQL_DATABASE: 'test'
         options: --health-cmd="healthcheck.sh --su-mysql --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -44,7 +44,7 @@ jobs:
           DATABASE_USER: 'root'
           DATABASE_PASSWORD: 'test'
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: output
           path: tests/**/output
@@ -63,11 +63,12 @@ jobs:
           MYSQL_DATABASE: 'test'
         options: --health-cmd="healthcheck.sh --su-mysql --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: 8.5
+          php-version: 8.6
           extensions: "${{ env.extensions }}"
+          coverage: xdebug
       - run: composer install --no-progress --prefer-dist
       - run: make coverage
         shell: bash

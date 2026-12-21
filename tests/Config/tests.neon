@@ -13,3 +13,4 @@ dbino:
 
 services:
 	- Varhall\Dbino\Tests\Repositories\PostsRepository
+	- Nette\Security\Passwords
